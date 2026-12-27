@@ -46,10 +46,14 @@ class Run:
         known = self.store.alerts()
         if key in known:
             return
-        log.warning("Alert %s: %s", key, text)
-        files.write(self.folder / "alerts" / f"{key}.txt", f"{text_of(self.now())}\n{text}\n".encode("utf-8", "replace"), SHARED)
+        self.write_alert(key, text)
         oldest = text_of(self.now() - KEEP_ALERTS)
         self.store.save_alerts({**{name: time for name, time in known.items() if time > oldest}, key: text_of(self.now())})
+
+    def write_alert(self, key: str, text: str) -> None:
+        """Writes only the file of an alert, also if it was written before. Needs no lock."""
+        log.warning("Alert %s: %s", key, text)
+        files.write(self.folder / "alerts" / f"{key}.txt", f"{text_of(self.now())}\n{text}\n".encode("utf-8", "replace"), SHARED)
 
     def solved(self, key: str) -> None:
         """The next problem of this kind gets a new alert."""
@@ -57,15 +61,24 @@ class Run:
         if known.pop(key, None):
             self.store.save_alerts(known)
 
-    def guard(self, key: str, action: Callable, *arguments) -> None:
-        """An error in one job or request does not stop the others."""
+    def guard(self, key: str, action: Callable, *arguments):
+        """An error in one job or request does not stop the others. Returns the result of the action, or None after an error."""
         try:
-            action(*arguments)
+            result = action(*arguments)
         except Exception as error:
             log.exception("Error in %s", key)
             self.alert(f"error-{key}", f"An error happened with {key}: {type(error).__name__}. It is tried again in the next run. Details are in the log.")
         else:
             self.solved(f"error-{key}")
+            return result
+
+    def note_time(self, name: str) -> None:
+        """Notes now as last_run or last_check and writes status/cron.json. Both times come from the state folder."""
+        times = {**self.store.times(), name: text_of(self.now())}
+        self.store.save_times(times)
+        if "last_run" in times:
+            status = {"last_run": times["last_run"], "last_check": times.get("last_check"), "manages_archive": self.settings.archive_handover}
+            files.write_json(self.folder / "status" / "cron.json", status, SHARED)
 
     # Status files
 

@@ -45,7 +45,6 @@ async function loadConfig(source) {
       $(id).value = app.draft.edit[id] ?? "";
       if ($(id).selectedIndex < 0) $(id).value = "";
     }
-    $("jingles").hidden = !jingles.length;
     app.configLoaded = true;
   }
   if (app.place) {
@@ -86,7 +85,8 @@ async function boot(id = null) {
 
   const { draft } = app;
   const saved = id ? null : restorePlace();
-  const isStarted = [draft.show, draft.date, draft.name, draft.description, draft.tags, draft.tracklist, draft.file, draft.cover].some(Boolean);
+  const isStarted = [draft.show, draft.date, draft.name, draft.description, draft.tags, draft.hosts, draft.tracklist, draft.file, draft.cover,
+    draft.targets?.length < 2].some(Boolean);
   draft.open = isStarted || Boolean(store.read("pending")) || !store.getUploads().length ||
     (saved?.selected === "draft" && saved.draft === draft.id && draft.open);
   saveDraft();

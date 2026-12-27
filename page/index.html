@@ -151,6 +151,7 @@
       </div>
       <p class="job notice" hidden></p>
       <dl id="show-details" hidden></dl>
+      <p id="hosts-note" class="hint" hidden></p>
       <div class="edit-link">
         <p class="hint">To delete this show in another browser, save its edit link. Keep it private.</p>
         <button type="button" class="copy-link">Copy edit link</button>
@@ -195,6 +196,23 @@
         <p id="file-info"></p>
       </div>
       <button type="button" id="open-sound" class="option" disabled aria-expanded="false" aria-controls="step-edit"><span class="option-name">Sound</span> <span class="option-text" id="edit-summary"></span></button>
+    </section>
+
+    <section id="step-targets" class="part" hidden>
+      <fieldset>
+        <legend><h3>Where should the show go?</h3></legend>
+        <p id="targets-note">You cannot change this after the upload. Later you can only delete the show from the places you chose.</p>
+        <p class="error" id="target-mixcloud-error" hidden></p>
+        <div class="check">
+          <input type="checkbox" id="target-mixcloud" checked aria-describedby="targets-note targets-hint target-mixcloud-error">
+          <label for="target-mixcloud">Mixcloud</label>
+        </div>
+        <p class="hint" id="targets-hint" hidden></p>
+        <div class="check">
+          <input type="checkbox" id="target-archive" checked aria-describedby="targets-note target-mixcloud-error">
+          <label for="target-archive">The station's restream</label>
+        </div>
+      </fieldset>
     </section>
 
     <section id="step-details" class="part" aria-labelledby="details-title" hidden>
@@ -248,6 +266,12 @@
         <p class="error" id="tags-error" hidden></p>
         <input type="text" id="tags" autocomplete="off" aria-describedby="tags-hint tags-error">
       </div>
+      <div class="field" id="hosts-field">
+        <label for="hosts">Hosts on Mixcloud</label>
+        <p class="hint" id="hosts-hint">Up to 2 Mixcloud usernames, separated by a comma. Mixcloud only tags accounts that accepted the station's invitation.</p>
+        <p class="error" id="hosts-error" hidden></p>
+        <input type="text" id="hosts" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="hosts-hint hosts-error">
+      </div>
       <div class="field">
         <label for="tracklist">Tracklist</label>
         <p class="hint" id="tracklist-hint">One track per line: Artist - Title. A time in front is optional: 12:30 Artist - Title. Use the times of your original file, before cutting.</p>
@@ -276,7 +300,8 @@
         </div>
         <p id="review-help">Nothing has been sent yet.</p>
         <dl id="review"></dl>
-        <div class="actions"><button type="button" id="upload" class="primary">Upload</button></div>
+        <p id="review-targets" hidden></p>
+        <div class="actions"><button type="button" id="upload" class="primary" aria-describedby="review-targets">Upload</button></div>
       </div>
       <div id="progress-box" hidden>
         <div class="title-bar">
@@ -312,7 +337,7 @@
         <div id="progress-done" hidden>
           <div class="part" id="done-link">
           <h3>For later changes</h3>
-          <p>You can edit the details in every browser with your personal link. To delete this show in another browser, save its edit link. Keep it private.</p>
+          <p id="done-link-text">You can edit the details in every browser with your personal link. To delete this show in another browser, save its edit link. Keep it private.</p>
           <div class="buttons">
             <button type="button" id="done-copy">Copy edit link</button>
           </div>

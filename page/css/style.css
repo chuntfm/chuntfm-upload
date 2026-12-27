@@ -319,6 +319,11 @@ header { justify-content: space-between; gap: var(--s4); border-bottom: 1px soli
   html { scroll-padding: 1rem 0 5rem; }
   .actions, .side-foot { position: sticky; bottom: 0; z-index: 2; }
 }
+@media (max-width: 47.99rem) and (min-height: 30rem) {  /* the last note before the upload belongs to the bar */
+  html:has([data-view='review']) { scroll-padding-bottom: 9rem; }
+  #review-box > #review-targets { position: sticky; bottom: 3.75rem; z-index: 2; max-width: none; margin: auto 0 0; padding: var(--s2) var(--edge) 0; background: var(--bg); border-top: 1px solid var(--seam); }
+  #review-targets:not([hidden]) + .actions { margin-top: 0; border-top: 0; }
+}
 
 /* ---------- Panel: a screen of its own ---------- */
 .side-body { padding: var(--s4) var(--edge) var(--s5); }
@@ -397,6 +402,7 @@ header { justify-content: space-between; gap: var(--s4); border-bottom: 1px soli
   #review-box { display: grid; }
   :is(#detail, #review-box) > .title-bar { grid-column: 1; }
   :is(#detail, #review-box) > :is(.title-bar, .actions) { grid-row: 1; }
+  #review-targets { grid-row: 2; } /* next to the button, which is in the bar above */
   #detail :is(.title-bar, .actions) { position: sticky; top: 0; bottom: auto; z-index: 2; min-height: var(--band); padding-block: calc(var(--s2) - 1px); border-top: 0; border-bottom: 1px solid var(--seam); }
   #detail .actions { grid-column: 2; align-items: center; margin: 0; padding-left: 0; }
   .title-bar > .buttons { flex: 0 1 auto; margin: 0 0 0 auto; }
@@ -428,7 +434,8 @@ header { justify-content: space-between; gap: var(--s4); border-bottom: 1px soli
 /* Two columns: audio, name and date on the left, details on the right */
 @media (min-width: 64rem) and (min-height: 30rem) {
   body:not([data-panel]) .groups { grid-template: auto 1fr / repeat(2, minmax(0, 1fr)); align-items: start; }
-  body:not([data-panel]) #step-more { grid-column: 2; grid-row: 1 / 3; }
+  body:not([data-panel]) .groups:has(> #step-targets:not([hidden])) { grid-template-rows: auto auto 1fr; }
+  body:not([data-panel]) #step-more { grid-column: 2; grid-row: 1 / -1; }
 }
 @media (min-width: 64rem) and (max-width: 79.99rem) and (min-height: 30rem) {
   #step-details { grid-template-columns: minmax(0, 1fr); }
@@ -487,3 +494,7 @@ h1 { flex: none; }
     #show-view .title-bar > :is(.buttons:has(.edit:not([hidden]) ~ .refresh:not([hidden])), .long ~ .buttons) { flex: 1 1 100%; }
   }
 }
+#show-view > #hosts-note { margin-top: var(--s2); }
+#step-targets > fieldset { margin-top: 0; }
+input[type='checkbox'][aria-invalid='true'] { box-shadow: none !important; }
+input[type='checkbox'][aria-invalid='true']::before { border: 0.125rem solid var(--error); }

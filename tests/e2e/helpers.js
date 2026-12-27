@@ -143,9 +143,10 @@ export const blockStorage = (page) => page.addInitScript(() => {
   };
 });
 
-// Puts three earlier uploads into the browser before the page is opened. result changes what became of the published one.
-export async function openWithShows(page, query = "?demo=", result = null) {
-  await page.addInitScript(({ result, published, processing, failed, show }) => {
+// Puts three earlier uploads into the browser before the page is opened. result changes what became of the published one,
+// targets where its host wanted it.
+export async function openWithShows(page, query = "?demo=", result = null, targets = undefined) {
+  await page.addInitScript(({ result, targets, published, processing, failed, show }) => {
     if (localStorage.getItem("chunt-upload:uploads")) return;
     const details = (name, date) => ({
       show: name, date, description: "Slow songs for a slow day.", tags: ["balearic", "downtempo"],
@@ -153,13 +154,13 @@ export async function openWithShows(page, query = "?demo=", result = null) {
     });
     const shows = [
       { id: processing, finished: Date.now() - 4500, details: details("Fog Horn Hour", "2026-12-18") },
-      { id: published, finished: 1, ...(result && { settled: { state: "published", ...result } }), details: details(show, "2026-12-21") },
+      { id: published, finished: 1, targets, ...(result && { settled: { state: "published", ...result } }), details: { ...details(show, "2026-12-21"), hosts: ["anna_dub", "new-fog"] } },
       { id: failed, finished: 1, fails: true, details: details("Tape Loops & Tea", "2026-12-11") }
     ];
     for (const item of shows) localStorage.setItem(`chunt-upload-demo:${item.id}`, JSON.stringify({ size: 1, jobs: [], ...item }));
     localStorage.setItem("chunt-upload:uploads", JSON.stringify(shows.map(({ id, details: { show: name, date } }) =>
       ({ id, name: `${name} @ ChuntFM ${date}`, state: "waiting" }))));
-  }, { result, published: PUBLISHED, processing: PROCESSING, failed: FAILED, show: SHOW });
+  }, { result, targets, published: PUBLISHED, processing: PROCESSING, failed: FAILED, show: SHOW });
   await openPage(page, query);
   // The fast demo publishes everything at once.
   await expect(entry(page, PROCESSING)).toContainText(query.includes("fast") ? "Published" : "Processing");
@@ -240,9 +241,21 @@ export const states = {
     await page.locator("#start").fill("abc");
     await closePanel(page);
     await page.locator("#tracklist").fill("no time");
+    await page.locator("#hosts").fill("no name");
     await page.locator("#to-review").click();
     await expect(page.locator("#error-summary")).toBeVisible();
-    await expect(page.locator("#error-summary li")).toHaveCount(4);
+    await expect(page.locator("#error-summary li")).toHaveCount(5);
+  },
+  "restream only": async (page) => {
+    await draft(page);
+    await page.locator("#target-mixcloud").uncheck();
+    await expect(page.locator("#targets-hint")).toBeVisible();
+  },
+  "no place": async (page) => {
+    await states["restream only"](page);
+    await page.locator("#target-archive").uncheck();
+    await page.locator("#to-review").click();
+    await expect(page.locator("#target-mixcloud-error")).toBeVisible();
   },
   check: async (page) => {
     await draft(page);
@@ -275,6 +288,7 @@ export const states = {
     await selectEntry(page, PUBLISHED);
     await expectState(page, "Published");
     await expect(page.locator("#show-details")).toBeVisible();
+    await expect(page.locator("#hosts-note")).toBeVisible();
   },
   failed: async (page) => {
     await openWithShows(page);
@@ -308,6 +322,20 @@ export const states = {
     await openWithShows(page, "?demo=fast", { places: ["archive"], notice: "mixcloud_refused", reason: "This audio is already on Mixcloud" });
     await selectEntry(page, PUBLISHED);
     await expectState(page, "Not on Mixcloud");
+  },
+  "removed on Mixcloud": async (page) => {
+    await openPage(page, "?demo=fast,mixcloud-gone");
+    const item = page.locator("#uploads-list .entry", { hasText: "Slow Boat" });
+    await expect(item).toHaveCount(1);
+    await item.evaluate((button) => button.click());
+    await expectState(page, "Not on Mixcloud");
+    await expect(page.locator("#show-details")).toBeVisible();
+  },
+  "published in the restream only": async (page) => {
+    await openWithShows(page, "?demo=fast", { places: ["archive"] }, ["archive"]);
+    await selectEntry(page, PUBLISHED);
+    await expectState(page, "Published");
+    await expect(page.locator("#show-details")).toBeVisible();
   },
   "not in the restream": async (page) => {
     await openWithShows(page, "?demo=fast", { places: ["mixcloud"], notice: "deletion_refused", reason: "The show is part of a series." });

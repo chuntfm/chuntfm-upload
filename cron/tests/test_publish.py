@@ -148,7 +148,9 @@ def test_files_appear_in_one_step(world, monkeypatch):
 
 def test_cron_json(world):
     world.run()
-    assert json.loads((world.upload_dir / "status/cron.json").read_text()) == {"last_run": "2026-12-26T12:20:00Z", "manages_archive": False}
+    assert json.loads((world.upload_dir / "status/cron.json").read_text()) == {
+        "last_run": "2026-12-26T12:20:00Z", "last_check": None, "manages_archive": False,
+    }
     world.hand_over()
     upload = world.upload()
     world.run()

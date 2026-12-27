@@ -65,7 +65,7 @@ export function explain(error) {
     case "correction_waiting":
       return "Changes to this show are still waiting. You can edit it again when they are published.";
     case "gone":
-      return "This show is no longer on Mixcloud.";
+      return "This show is not on Mixcloud, so it cannot be edited.";
     default:
       if (!(error instanceof ApiError)) console.error(error);
       return `${error instanceof ApiError ? error.message : "Something went wrong."} ${contact}`;

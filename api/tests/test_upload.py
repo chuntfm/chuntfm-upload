@@ -45,8 +45,8 @@ async def test_complete_upload(world):
     upload = await host.start(1000, name=" A different name ", edit={"start": 1.5, "end": 50, "jingle_start": None, "jingle_end": None})
     status = await host.status(upload)
     assert status == {
-        "id": upload, "state": "uploading", "size": 0, "name": "A different name", "url": None, "places": [], "notice": None,
-        "reason": None, "correction": None, "details": {**details(), "name": "A different name"},
+        "id": upload, "state": "uploading", "size": 0, "name": "A different name", "url": None, "places": [],
+        "targets": ["mixcloud", "archive"], "notice": None, "reason": None, "correction": None, "details": {**details(), "name": "A different name", "hosts": []}, "hosts_tagged": None,
     }
     content = wav(1000)
     assert (await host.put(upload, content[:400])).json() == {"size": 400}
@@ -111,6 +111,9 @@ async def test_other_host_has_no_access(world):
     ({"tracklist": [{"start": -1, "artist": "a", "title": "b"}]}, "tracklist"),
     ({"tracklist": [{"start": 1, "artist": "", "title": "b"}]}, "tracklist"),
     ({"tracklist": [{"start": 1, "artist": "a", "title": "b\u0085"}] * 501}, "tracklist"),
+    ({"hosts": ["anna", "bert", "cora"]}, "hosts"), ({"hosts": ["Anna", "anna"]}, "hosts"), ({"hosts": ["anna/show"]}, "hosts"),
+    ({"hosts": [""]}, "hosts"), ({"hosts": ["@anna"]}, "hosts"), ({"hosts": ["anna\n"]}, "hosts"), ({"hosts": ["änna"]}, "hosts"),
+    ({"hosts": ["x" * 51]}, "hosts"), ({"hosts": "anna"}, "hosts"), ({"hosts": None}, "hosts"), ({"hosts": [5]}, "hosts"),
     ({"size": 0}, "size"), ({"size": -1}, "size"), ({"ext": "m3u"}, "ext"), ({"ext": "../x"}, "ext"),
     ({"duration": 29}, "duration"), ({"duration": 8 * 3600 + 1}, "duration"),
     ({"edit": {"start": 40, "end": None, "jingle_start": None, "jingle_end": None}}, "end"),
@@ -144,7 +147,7 @@ async def test_accepted_edges(world):
     world.stand_in.free_bytes = 10**12
     for changes in (
         {"duration": None}, {"duration": 30}, {"duration": 8 * 3600}, {"tags": []}, {"tracklist": []}, {"name": None}, {"name": "x" * 100},
-        {"edit": {"start": 10, "end": 40, "jingle_start": "ID", "jingle_end": "ID"}},
+        {"edit": {"start": 10, "end": 40, "jingle_start": "ID", "jingle_end": "ID"}}, {"hosts": []}, {"hosts": ["x" * 50, "A_b-9"]},
     ):
         world.clock.forward(days=1)
         await host.start(**changes)
@@ -324,6 +327,19 @@ async def test_deletion_request(world):
     assert world.requests()[0]["number"] == 2
 
 
+async def test_show_that_was_removed_on_mixcloud(world):
+    host = world.host()
+    kept, lost = await host.published(), await host.published(places=["mixcloud"])
+    gone = {"url": None, "notice": "mixcloud_gone"}
+    world.write_status(kept, places=["archive"], **gone)
+    world.write_status(lost, state="deleted", places=[], **gone)
+    fields = ("state", "places", "url", "notice", "reason")
+    assert [(await host.status(kept))[name] for name in fields] == ["published", ["archive"], None, "mixcloud_gone", None]
+    assert [(await host.status(lost))[name] for name in fields] == ["deleted", [], None, "mixcloud_gone", None]
+    assert problem(await host.post(f"/uploads/{kept}/edit", {**details(), "new_cover": False})) == (410, "gone")
+    assert (await host.post(f"/uploads/{kept}/delete", {"mixcloud": False, "archive": True})).json() == {"state": "requested"}
+
+
 async def test_correction(world):
     host = world.host()
     upload = await host.published()
@@ -352,6 +368,159 @@ async def test_correction(world):
     assert (await host.post(f"/uploads/{rival}/finish")).json() == {"state": "waiting"}
     assert (await host.status(upload))["correction"]["id"] == rival
     assert (await host.status(rival))["state"] == "waiting"
+
+
+async def test_hosts_on_mixcloud(world):
+    host = world.host()
+    upload = await host.start(hosts=["Anna_1", "bert-2"])
+    assert world.read_status(upload)["details"]["hosts"] == ["Anna_1", "bert-2"] and world.read_status(upload)["hosts_tagged"] is None
+    # The API keeps what the cron job has written when it writes the file again
+    world.write_status(upload, hosts_tagged=["Anna_1"], archive_file="show.mp3")
+    await host.put(upload, wav(1000))
+    await host.post(f"/uploads/{upload}/finish")
+    status = world.read_status(upload)
+    assert (status["state"], status["hosts_tagged"], status["archive_file"]) == ("waiting", ["Anna_1"], "show.mp3")
+    assert json.loads((world.remote / f"queue/{upload}/meta.json").read_text())["details"]["hosts"] == ["Anna_1", "bert-2"]
+    world.publish(upload)
+    for tagged in (None, [], ["Anna_1"], ["Anna_1", "bert-2"]):
+        world.write_status(upload, hosts_tagged=tagged)
+        by_handle = (await host.call("GET", f"/uploads/{handle_of(upload)}")).json()
+        for answer in (await host.status(upload), by_handle, *await listed(host)):
+            assert (answer["details"]["hosts"], answer["hosts_tagged"]) == (["Anna_1", "bert-2"], tagged)
+
+
+async def test_hosts_in_a_correction(world):
+    host = world.host()
+    upload = await host.published(hosts=["Anna", "bert"])
+    world.write_status(upload, hosts_tagged=["Anna"])
+    before = world.read_status(upload)
+
+    async def correct(name: str, **changes) -> list[str]:
+        job = (await host.post(f"/uploads/{name}/edit", details(new_cover=False, **changes))).json()["id"]
+        await host.post(f"/uploads/{job}/finish")
+        meta = json.loads((world.remote / f"queue/{job}/meta.json").read_text())
+        assert meta == world.read_status(job) and meta["hosts_tagged"] is None
+        world.write_status(job, state="published")
+        return meta["details"]["hosts"]
+
+    # Without the field the hosts stay, also by handle. An empty list removes them. The same list can be sent again.
+    assert await correct(upload) == await correct(handle_of(upload)) == ["Anna", "bert"]
+    assert await correct(upload, hosts=["Anna", "bert"]) == ["Anna", "bert"]
+    assert await correct(upload, hosts=[]) == []
+    assert await correct(upload, hosts=["cora"]) == ["cora"]
+    assert world.read_status(upload) == before
+    for hosts in (["a", "b", "c"], ["a", "A"], ["a/b"], [""], "a", None):
+        answer = await host.post(f"/uploads/{upload}/edit", details(new_cover=False, hosts=hosts))
+        assert problem(answer) == (422, "validation") and set(answer.json()["fields"]) == {"hosts"}
+
+
+async def test_records_from_before_the_hosts(world):
+    host = world.host()
+    upload = await host.published()
+    record = world.read_status(upload)
+    del record["hosts_tagged"], record["details"]["hosts"]
+    (world.remote / f"status/{upload}.json").write_text(json.dumps(record))
+    for answer in (await host.status(upload), *await listed(host)):
+        assert (answer["details"]["hosts"], answer["hosts_tagged"]) == ([], None)
+    assert (await host.post(f"/uploads/{upload}/edit", details(new_cover=False))).status_code == 200
+
+
+BOTH, ONLY_MIXCLOUD, ONLY_ARCHIVE = ["mixcloud", "archive"], ["mixcloud"], ["archive"]
+NO_CHANGES = {"start": None, "end": None, "jingle_start": None, "jingle_end": None}
+
+
+@pytest.mark.parametrize(("sent", "stored"), [
+    ({}, BOTH), ({"targets": BOTH}, BOTH), ({"targets": ONLY_MIXCLOUD}, ONLY_MIXCLOUD), ({"targets": ONLY_ARCHIVE}, ONLY_ARCHIVE),
+])
+async def test_targets(world, sent, stored):
+    host = world.host()
+    world.ran()
+    upload = await host.upload(**sent)
+    meta = json.loads((world.remote / f"queue/{upload}/meta.json").read_text())
+    assert meta["targets"] == stored and meta == world.read_status(upload)
+    world.publish(upload, stored)
+    by_handle = (await host.call("GET", f"/uploads/{handle_of(upload)}")).json()
+    for answer in (await host.status(upload), by_handle, *await listed(host)):
+        assert (answer["targets"], answer["places"]) == (stored, stored)
+
+
+async def test_wrong_targets(world):
+    host = world.host()
+    world.ran()
+    for targets in (
+        [], ["archive", "mixcloud"], ["mixcloud", "mixcloud"], ["mixcloud", "archive", "archive"], ["Mixcloud"], ["youtube"],
+        "archive", None, [1], {},
+    ):
+        answer = await host.post("/uploads", host.body(1000, targets=targets))
+        assert problem(answer) == (422, "validation"), targets
+        assert answer.json()["fields"] == {"targets": "Choose Mixcloud, the station's restream, or both."}
+    assert await listed(host) == []
+
+
+async def test_targets_need_the_archive_of_this_system(world):
+    host = world.host()
+    for prepare in (lambda: None, lambda: world.ran(manages_archive=False)):
+        prepare()
+        for targets in (ONLY_MIXCLOUD, ONLY_ARCHIVE):
+            answer = await host.post("/uploads", host.body(1000, targets=targets))
+            assert problem(answer) == (422, "validation")
+            assert answer.json()["fields"] == {"targets": "This choice is not possible at the moment. Select both places."}
+    assert world.read_status(await host.start(targets=BOTH))["targets"] == BOTH
+
+
+async def test_no_jingles_and_no_hosts_without_mixcloud(world):
+    host = world.host()
+    (world.remote / "jingles/ID.wav").write_bytes(b"jingle")
+    for changes, field, text in (
+        ({"edit": {**NO_CHANGES, "jingle_start": "ID"}}, "jingle_start", "Jingles exist only on Mixcloud."),
+        ({"edit": {**NO_CHANGES, "jingle_end": "ID"}}, "jingle_end", "Jingles exist only on Mixcloud."),
+        ({"hosts": ["anna"]}, "hosts", "Hosts are tagged only on Mixcloud."),
+    ):
+        world.ran()
+        answer = await host.post("/uploads", host.body(1000, targets=ONLY_ARCHIVE, **changes))
+        assert problem(answer) == (422, "validation") and set(answer.json()["fields"]) == {field}
+        assert answer.json()["fields"][field].startswith(text)
+        await host.upload(targets=ONLY_MIXCLOUD, **changes)
+        world.clock.forward(days=1)
+    await host.upload(targets=ONLY_ARCHIVE, hosts=[], edit={**NO_CHANGES, "start": 5, "end": 50})
+
+
+async def test_records_from_before_the_targets(world):
+    host = world.host()
+    upload = await host.published()
+    record = world.read_status(upload)
+    del record["targets"]
+    (world.remote / f"status/{upload}.json").write_text(json.dumps(record))
+    for answer in (await host.status(upload), *await listed(host)):
+        assert answer["targets"] == BOTH
+    assert (await host.post(f"/uploads/{upload}/edit", details(new_cover=False))).status_code == 200
+
+
+async def test_targets_and_corrections(world):
+    host = world.host()
+    world.ran()
+    body = details(new_cover=False)
+    archived = await host.published(places=ONLY_ARCHIVE, targets=ONLY_ARCHIVE)
+    for name in (archived, handle_of(archived)):
+        answer = await host.post(f"/uploads/{name}/edit", body)
+        assert problem(answer) == (410, "gone")
+        assert answer.json()["message"] == "This show is not on Mixcloud, so it cannot be corrected."
+    show = await host.published(places=ONLY_MIXCLOUD, targets=ONLY_MIXCLOUD)
+    # The choice cannot be changed by a correction
+    assert problem(await host.post(f"/uploads/{show}/edit", {**body, "targets": BOTH})) == (422, "validation")
+    job = (await host.post(f"/uploads/{show}/edit", body)).json()["id"]
+    await host.post(f"/uploads/{job}/finish")
+    assert world.read_status(job)["targets"] is None and world.read_status(show)["targets"] == ONLY_MIXCLOUD
+
+
+async def test_targets_count_for_the_limits(world):
+    world.configure(max_uploads_per_key_per_day=2)
+    host = world.host()
+    world.ran()
+    for targets in (ONLY_ARCHIVE, ONLY_MIXCLOUD):
+        await host.upload(targets=targets)
+    for targets in (BOTH, ONLY_MIXCLOUD, ONLY_ARCHIVE):
+        assert problem(await host.post("/uploads", host.body(1000, targets=targets))) == (429, "limit_reached")
 
 
 async def test_correction_is_refused(world):

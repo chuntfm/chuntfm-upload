@@ -118,7 +118,7 @@ test("Sound is off with a reason until a file is chosen", async ({ page }) => {
 test("the check view leads to every field and back", async ({ page }) => {
   await states.check(page);
   await expect(page.locator("#review-title")).toBeFocused();
-  for (const field of ["show", "file", "start", "jingle-start", "cover", "description", "tags", "tracklist"]) {
+  for (const field of ["show", "file", "start", "jingle-start", "target-mixcloud", "cover", "description", "tags", "hosts", "tracklist"]) {
     await page.locator(`#review button[data-target="${field}"]`).click();
     await expect(page.locator(`#${field}`)).toBeFocused();
     await check(page);

@@ -9,8 +9,7 @@ from datetime import datetime, timezone
 
 from publisher import archive, corrections, decisions, files, shows
 from publisher.mixcloud import RateLimited, Unavailable
-from publisher.records import text_of
-from publisher.run import SHARED, Run
+from publisher.run import Run
 from publisher.settings import Settings, load
 
 log = logging.getLogger("cron")
@@ -64,8 +63,7 @@ def process(run: Run) -> bool:
     shows.clean_incoming(run)
     shows.clean_failed(run)
     archive.update_playlist(run)
-    status = {"last_run": text_of(run.now()), "manages_archive": run.settings.archive_handover}
-    files.write_json(run.folder / "status" / "cron.json", status, SHARED)
+    run.note_time("last_run")
     return True
 
 

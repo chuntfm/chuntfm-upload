@@ -35,12 +35,13 @@ class Entry:
     name: str
     kind: str  # "file", "folder" or "other", which includes symbolic links
     size: int
+    changed: int = 0  # seconds since 1970
 
 
 def _entry(name: str, attrs: asyncssh.SFTPAttrs) -> Entry:
     mode = attrs.permissions or 0
     kind = "file" if stat.S_ISREG(mode) else "folder" if stat.S_ISDIR(mode) else "other"
-    return Entry(name, kind, attrs.size or 0)
+    return Entry(name, kind, attrs.size or 0, attrs.mtime or 0)
 
 
 class Remote:

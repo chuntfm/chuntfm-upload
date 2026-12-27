@@ -9,7 +9,7 @@ from datetime import datetime
 
 from station.errors import ApiError, invalid, invalid_key, limit_reached, not_found, too_large, wrong_offset
 from station.folder import NOT_PUBLISHED, Folder, Snapshot
-from station.forms import CorrectionForm, DeleteForm, StartForm, looks_like_audio, read_audio, read_details
+from station.forms import CorrectionForm, DeleteForm, StartForm, looks_like_audio, read_audio, read_details, read_targets
 from station.hosts import Host, Hosts
 from station.records import FORMATS, ID, Record, Request
 from station.remote import Missing, Refused
@@ -50,9 +50,9 @@ def free_after(snapshot: Snapshot, free: int, settings: Settings) -> float:
     )
 
 
-def handle_of(upload: str) -> str:
-    """Names a show in the list. The ID, which a deletion needs, cannot be worked out from it."""
-    return hashlib.sha256(upload.encode()).hexdigest()
+def handle_of(name: str) -> str:
+    """Names a show in the list, or a message by its file name. The ID, which a deletion needs, cannot be worked out from it."""
+    return hashlib.sha256(name.encode()).hexdigest()
 
 
 def without_ids(answer: dict) -> dict:
@@ -141,12 +141,12 @@ class Uploads:
         is_leaving = state in ("requested", "deleting")
         return {
             "id": record.id, "state": state, "size": size, "name": record.name,
-            "url": record.url if "mixcloud" in record.places else None, "places": record.places,
+            "url": record.url if "mixcloud" in record.places else None, "places": record.places, "targets": record.targets,
             "notice": None if is_leaving else record.notice, "reason": None if is_leaving else record.reason,
             "correction": latest and {
                 "id": latest.id, "state": snapshot.state(latest), "reason": latest.reason, "notice": latest.notice,
             },
-            "details": record.details.model_dump(),
+            "details": record.details.model_dump(), "hosts_tagged": record.hosts_tagged,
         }
 
     async def _received(self, record: Record) -> int:
@@ -163,7 +163,9 @@ class Uploads:
 
     async def start(self, host: Host, form: StartForm) -> dict:
         details, name = read_details(form, self.settings)
-        edit = read_audio(form, self.settings, await self.folder.jingles())
+        jingles, cron = await asyncio.gather(self.folder.jingles(), self.folder.cron_status())
+        edit = read_audio(form, self.settings, jingles)
+        targets = read_targets(form, cron.manages_archive)
         async with self.lock:
             snapshot = await self.folder.snapshot()
             for record in snapshot.records.values():
@@ -175,7 +177,7 @@ class Uploads:
             record = Record(
                 id=secrets.token_hex(16), type="upload", host=host.name, key_id=host.key_ids[0], reference=form.reference,
                 created=text_of(self.clock()), state="uploading", name=name, details=details, size=form.size, ext=form.ext,
-                duration=form.duration, edit=edit,
+                duration=form.duration, edit=edit, targets=targets,
             )
             if free - reserved(record, self.settings) < self.settings.min_free_gb * GB:
                 raise ApiError(507, "no_space", "There is not enough space on the station's server at the moment. Please try again later.")
@@ -194,11 +196,13 @@ class Uploads:
             if not self._may_edit(host):
                 await self._own(host, upload)
                 raise invalid(message="Editing is switched off at the moment.")
-            await self._check_correctable(host, upload)
+            show = await self._check_correctable(host, upload)
+            if "hosts" not in form.model_fields_set:  # an older page keeps the hosts
+                details.hosts = show.details.hosts
             self._check_limits(host, await self.folder.snapshot(), "edit")
             return await self._create(Record(
                 id=secrets.token_hex(16), type="edit", upload=upload, host=host.name, key_id=host.key_ids[0],
-                created=text_of(self.clock()), state="uploading", name=name, details=details, new_cover=form.new_cover,
+                created=text_of(self.clock()), state="uploading", name=name, details=details, new_cover=form.new_cover, targets=None,
             ))
 
     async def _create(self, record: Record) -> dict:
@@ -209,14 +213,16 @@ class Uploads:
         await self.folder.save(record)
         return {"id": record.id}
 
-    async def _check_correctable(self, host: Host, upload: str) -> None:
+    async def _check_correctable(self, host: Host, upload: str) -> Record:
+        """Returns the show if it can be corrected now."""
         record, snapshot, state = await self._own(host, upload)
         if record.type != "upload" or state != "published":
             raise invalid(message="Only published shows can be corrected.")
         if "mixcloud" not in record.places:
-            raise ApiError(410, "gone", "This show is no longer on Mixcloud.")
+            raise ApiError(410, "gone", "This show is not on Mixcloud, so it cannot be corrected.")
         if any(snapshot.state(item) in BUSY for item in await self.folder.corrections(upload)):
             raise ApiError(409, "correction_waiting", "Changes to this show are still waiting.")
+        return record
 
     def _check_limits(self, host: Host, snapshot: Snapshot, kind: str) -> None:
         """Counts what was started today, in UTC, and the unfinished uploads of this person."""

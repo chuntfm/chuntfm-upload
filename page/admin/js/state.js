@@ -7,7 +7,7 @@ export const app = {
   createClient,
   key: null,
   session: null, // { client, secret, expires } while the page is open
-  overview: null, // { requests, shows, system, counts }
+  overview: null, // { requests, shows, messages, system, counts }
   hosts: null, // { hosts, mails_left, mails_per_day }
   place: null // what is shown: { pane, section, panel, item }
 };

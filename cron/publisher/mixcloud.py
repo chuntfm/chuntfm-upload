@@ -19,6 +19,7 @@ FIELD = re.compile(r"name|description|tags-[0-4]-tag|sections-[0-9]+-(artist|son
 BLOCK = 256 * 1024
 MAX_ANSWER = 10_000_000
 PAGE, PAGES = 100, 10  # shows that are read when the account is searched
+MOST_PAGES = 100  # when all shows are listed
 SAME_LENGTH = 3  # seconds
 CLOCKS = timedelta(minutes=1)  # by how much the clocks of both sides may differ
 WAIT = timedelta(hours=1)  # after a rate limit without a time
@@ -256,6 +257,24 @@ class Mixcloud:
                     return show
             if not recent or len(shows) < PAGE:
                 return None
+        raise Unavailable("the list of shows is too long")
+
+    def all_shows(self) -> dict[str, str]:
+        """Key and name of every show of the account. Raises Unavailable if a page cannot be read, so the list is never partial."""
+        found, query = {}, f"limit={PAGE}"
+        for _ in range(MOST_PAGES):
+            body = self._get(f"/{quote(self.user)}/cloudcasts/?{query}")
+            try:
+                for show in body["data"]:
+                    name = show["name"].encode("utf-8", "replace").decode()
+                    found[records.mixcloud_key(show["key"])] = records.clean_reason(name) or show["key"]
+                following = body["paging"].get("next")
+                if following is None:
+                    return found
+                # Only the query is used, so that the token goes to no other address
+                query = records.matching(r"[!-~]+")(urlsplit(following).query)
+            except (KeyError, TypeError, ValueError, AttributeError):
+                raise Unavailable("the list of shows is not as expected") from None
         raise Unavailable("the list of shows is too long")
 
     # Publishing and correcting

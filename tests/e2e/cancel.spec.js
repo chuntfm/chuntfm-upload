@@ -30,7 +30,7 @@ test("a cancelled upload becomes a draft again with all details", async ({ page 
   await openPage(page, "?demo=");
   await chooseFile(page, longWav());
   await fillDetails(page);
-  const values = { description: "Two hours of rain.", tags: "ambient, dub", tracklist: "0:10 A - One" };
+  const values = { description: "Two hours of rain.", tags: "ambient, dub", hosts: "anna_dub, @Bert", tracklist: "0:10 A - One" };
   for (const [id, value] of Object.entries(values)) await page.locator(`#${id}`).fill(value);
   await page.locator("#cover").setInputFiles({ name: "cover.png", mimeType: "image/png", buffer: PNG });
   await openPanel(page, "sound");

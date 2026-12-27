@@ -53,7 +53,7 @@ export const REQUEST = {
 };
 export const HOST = { name: "Pola", mail: "pola@example.org", link_date: "2026-11-02", last_upload: null, uploads: 0, needs_approval: false, revoked: false };
 export const OVERVIEW = {
-  requests: [REQUEST], shows: [], system: { free_bytes: 2e11, last_run: "2026-12-25T12:00:00Z", problems: [] }, counts: { requests: 1, attention: 0 }
+  requests: [REQUEST], shows: [], messages: [], system: { free_bytes: 2e11, last_run: "2026-12-25T12:00:00Z", problems: [] }, counts: { requests: 1, attention: 0 }
 };
 export const HOSTS = { hosts: [HOST], mails_left: 20, mails_per_day: 20 };
 
@@ -135,6 +135,11 @@ export const states = {
   shows: async (page) => {
     await openLoggedIn(page);
     await openSection(page, "shows");
+  },
+  "message dismissed": async (page) => {
+    await states.shows(page);
+    await page.locator("#messages-list button").first().click();
+    await expect(page.locator("#message")).toBeVisible();
   },
   "shows, second server unreachable": async (page) => {
     await openLoggedIn(page, "?demo=fast,unreachable");

@@ -1,4 +1,4 @@
-"""The state folder on the web host: key file, admin file, counters and the log of admin actions."""
+"""The state folder on the web host: key file, admin file, counters, notes of check.py and the log of admin actions."""
 
 import fcntl
 import json
@@ -19,7 +19,7 @@ class State:
 
     @contextmanager
     def lock(self):
-        """Keeps the API and keys.py from writing at the same time."""
+        """Keeps the API, keys.py and check.py from writing at the same time."""
         with open(self._open("lock", os.O_RDWR | os.O_CREAT), "r+") as file:
             fcntl.flock(file, fcntl.LOCK_EX)
             yield

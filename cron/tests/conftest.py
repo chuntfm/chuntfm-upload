@@ -183,7 +183,7 @@ class World:
                         "tracklist": [{"start": None, "artist": "A", "title": "One"}, {"start": 12.5, "artist": "B", "title": "Two"}], "hosts": []},
             "size": audio.stat().st_size, "ext": audio.suffix[1:], "duration": 60.0,
             "edit": {"start": None, "end": None, "jingle_start": None, "jingle_end": None}, "cover": None, "new_cover": False,
-            "length": None, "url": None, "mixcloud_key": None, "places": [], "notice": None, "reason": None, "attention": None,
+            "length": None, "url": None, "mixcloud_key": None, "targets": ["mixcloud", "archive"], "places": [], "notice": None, "reason": None, "attention": None,
             "rate_limited": False, "archive_file": None, "hosts_tagged": None, **changes,
         }
 
@@ -210,7 +210,7 @@ class World:
         """A finished correction in queue/. details replace those in the status file of the show. forged changes only meta.json."""
         meta = self.meta(
             self.sounds.mp3, type="edit", upload=upload, reference=None, size=0, ext=None, duration=None, edit=None,
-            cover="cover.png" if cover else None, new_cover=bool(cover),
+            cover="cover.png" if cover else None, new_cover=bool(cover), targets=None,
         )
         known = self.status(upload)["details"] if (self.upload_dir / f"status/{upload}.json").exists() else meta["details"]
         found = meta["details"] = {**known, **details}

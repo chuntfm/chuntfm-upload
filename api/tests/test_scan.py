@@ -19,7 +19,7 @@ def routes(app):
 
 async def test_methods(world):
     found = routes(world.app)
-    assert len(found) == 21
+    assert len(found) == 22
     assert {method for _, method in found} == {"GET", "POST", "PUT"}
     assert all(path.startswith("/upload/") for path, _ in found)
 

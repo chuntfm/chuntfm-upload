@@ -77,8 +77,10 @@ async def test_block_uses_the_address_from_the_proxy(world):
 
 async def test_session(world):
     admin, second = await world.admin(), await world.admin()
+    handle = world.alert("space", "Little space.")
     requests = [
         ("GET", "overview", None), ("GET", "hosts", None), ("POST", "decisions", decision(1)),
+        ("POST", "messages/dismiss", {"handle": handle}),
         ("POST", "hosts", {"name": "x", "mail": None, "needs_approval": False}),
         ("PUT", "hosts", {"name": "x", "mail": None, "needs_approval": False}),
         ("POST", "hosts/link", {"name": "x"}), ("POST", "hosts/renew", {"name": "x"}), ("POST", "hosts/revoke", {"name": "x"}),
@@ -91,7 +93,7 @@ async def test_session(world):
         assert problem(await admin.call(method, path, body)) == (401, "session_expired")
         assert problem(await world.http.request(method, f"{BASE}/admin/{path}", json=body)) == (401, "session_expired")
     assert (await world.http.post(f"{BASE}/admin/logout")).json() == {}
-    assert not world.hosts.all()
+    assert not world.hosts.all() and world.alerts() == ["space.txt"]
     world.clock.forward(hours=11, minutes=59)
     assert (await second.call("GET", "hosts")).status_code == 200
     world.clock.forward(minutes=1)
@@ -189,10 +191,12 @@ async def test_shows_and_system(world):
         "refused": {"state": "published", "places": ["archive"], "notice": "mixcloud_refused", "reason": "Known audio"},
         "deletion_failed": {"state": "published", "notice": "deletion_failed"},
         "archive_failed": {"state": "published", "attention": "archive_failed"},
+        "keep_out_failed": {"state": "published", "attention": "archive_failed", "targets": ["mixcloud"]},
     }
     hidden = [
         {"state": "published"}, {"state": "deleted"}, {"state": "withdrawn"}, {"state": "failed", "notice": "approval_refused"},
         {"state": "failed", "since": "2026-12-12T11:59:59Z"}, {"state": "published", "notice": "gone"}, {"state": "approval"},
+        {"state": "published", "places": ["archive"], "notice": "mixcloud_gone"}, {"state": "deleted", "notice": "mixcloud_gone"},
     ]
     for state, changes in cases.items():
         upload = await host.upload(show=f"Show {state}")
@@ -208,10 +212,13 @@ async def test_shows_and_system(world):
     assert states.pop("rate")["state"] == "waiting"
     assert {name: show["state"] for name, show in states.items()} == {name: name for name in cases}
     assert set(states["failed"]) == {"name", "host", "state", "since", "reason"} and states["failed"]["reason"] == "Not readable"
-    assert overview["counts"]["attention"] == 6 and overview["system"]["problems"] == []
+    assert overview["counts"]["attention"] == 7 and overview["system"]["problems"] == []
     assert overview["system"]["last_run"] == NOW
     world.clock.forward(minutes=61)
     assert (await admin.overview())["system"]["problems"] == ["late_run"]
+    for last_check, problems in [("2026-12-25T01:01:00Z", []), ("2026-12-25T01:00:59Z", ["late_check"]), (None, [])]:
+        world.ran(last_check=last_check)
+        assert (await admin.overview())["system"]["problems"] == problems
     world.configure(min_free_gb=10**9)
     assert "low_space" in (await (await world.admin()).overview())["system"]["problems"]
 
@@ -353,6 +360,7 @@ async def test_no_answer_contains_upload_ids_or_edit_links(world):
     world.write_status(approval, length=60)
     failed = await host.upload()
     world.write_status(failed, state="failed")
+    handle = world.alert(f"failed-{failed}", f"queue/{failed} was not published.\nID: {failed}")
     numbers = [request["number"] for request in (await admin.overview())["requests"]]
     assert len(numbers) == 2
     for method, path, body in [
@@ -360,9 +368,10 @@ async def test_no_answer_contains_upload_ids_or_edit_links(world):
         ("PUT", "hosts", {"name": "Pola", "mail": "pola@example.org", "needs_approval": False}), ("POST", "hosts/link", {"name": "Pola"}),
         ("POST", "hosts/send", {"name": "Pola", "mail": "pola@example.org"}), ("POST", "hosts/renew", {"name": "Pola"}),
         ("GET", "overview", None), ("POST", "hosts/revoke", {"name": "Pola"}),
+        ("POST", "messages/dismiss", {"handle": handle}), ("POST", "messages/dismiss", {"handle": handle}),
     ]:
         await admin.call(method, path, body)
-    assert len(world.admin_answers) == 10
+    assert len(world.admin_answers) == 12
     for path, text in world.admin_answers:
         assert not any(upload in text for upload in (published, approval, unfinished, failed)), path
         assert path == "hosts/link" or host.key not in text

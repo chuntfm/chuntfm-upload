@@ -2,7 +2,7 @@
 import { ApiError } from "./api.js";
 import { $, announce, explain, fill, formatSize } from "./dom.js";
 import { clearErrors, keepProblem, showApiError, showErrors } from "./errors.js";
-import { coverErrors, draftErrors, forgetFile, formatOf, readDetails, readEdit, resetForm } from "./form.js";
+import { coverErrors, draftErrors, forgetFile, formatOf, readDetails, readEdit, readTargets, resetForm } from "./form.js";
 import { publishedName } from "./naming.js";
 import { noteOf, renderList, turnDraftInto } from "./shows.js";
 import { app, newDraft, saveDraft } from "./state.js";
@@ -159,7 +159,7 @@ const NOT_TOLD = "The station could not be told. The unfinished upload will expi
 async function discard(pending, say = () => {}) {
   const { client } = app;
   const keep = (changes, text) => {
-    store.saveUpload(pending.id, { name: publishedName(pending.body, app.config.station), url: null, reason: null, ...changes });
+    store.saveUpload(pending.id, { name: publishedName(pending.body, app.config.station), url: null, reason: null, targets: pending.body.targets, ...changes });
     resettle();
     say(text);
   };
@@ -292,7 +292,7 @@ async function runUpload(current, earlier = null) {
   }
   const { id, body } = pending;
   store.saveUpload(id, {
-    name: publishedName(body, app.config.station), state: state ?? "waiting", url: null, reason: null
+    name: publishedName(body, app.config.station), state: state ?? "waiting", url: null, reason: null, targets: body.targets
   });
   store.write("pending", null);
   const { selected, pane } = app.place;
@@ -342,7 +342,8 @@ async function startUpload() {
     const { file, duration } = app;
     // The reference tells the server that a repeated start means the same upload.
     const body = {
-      reference: crypto.randomUUID(), ...readDetails(), edit: readEdit(), size: file.size, ext: formatOf(file.name), duration
+      reference: crypto.randomUUID(), ...readDetails(), edit: readEdit(), size: file.size, ext: formatOf(file.name), duration,
+      ...(app.config.manages_archive && { targets: readTargets() })
     };
     const earlier = store.read("pending"); // only one unfinished upload at a time
     clearErrors();

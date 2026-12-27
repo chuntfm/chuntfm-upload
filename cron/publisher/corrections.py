@@ -22,6 +22,7 @@ log = logging.getLogger("cron")
 RETRY = timedelta(hours=1)  # how long changes without a clear answer are sent again
 DAMAGED = "The changes did not arrive as expected. Please send them again."
 GONE = "This show is no longer on Mixcloud."
+NEVER_THERE = "This show is not on Mixcloud. Only shows on Mixcloud can be changed."
 
 
 def carry_out(run: Run) -> None:
@@ -53,7 +54,7 @@ def _show(run: Run, job: dict) -> dict:
     if show is None:
         raise Failed("This show was not found.", "The correction is for a show that this system has not published.", notice="gone")
     if "mixcloud" not in show["record"]["places"] or run.store.has_successor(show):
-        raise Failed(GONE, notice="gone", is_quiet=True)
+        raise Failed(GONE if show["record"]["mixcloud_key"] else NEVER_THERE, notice="gone", is_quiet=True)
     return show
 
 

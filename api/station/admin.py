@@ -9,17 +9,18 @@ from pydantic import Field
 
 from station import mail
 from station.errors import ApiError, invalid, not_found
-from station.folder import Folder, Snapshot
+from station.folder import Folder, Message, Snapshot, hide_ids
 from station.forms import Form
 from station.hosts import CONTROL, Host, Hosts, NameTaken, UnknownHost, clean_name, is_mail
 from station.records import CronStatus, Decision, Record
 from station.settings import GB, Settings
 from station.state import State
 from station.times import text_of, time_of
-from station.uploads import Uploads, free_after
+from station.uploads import Uploads, free_after, handle_of
 
 STUCK = timedelta(hours=3)
 LATE = timedelta(hours=1)  # the cron job runs every 20 minutes
+LATE_CHECK = timedelta(hours=36)  # the daily check
 SHOWN = timedelta(days=14)  # how long a finished problem stays in the list. Failed shows are kept as long.
 
 
@@ -38,6 +39,10 @@ class HostForm(NameForm):
 
 class SendForm(NameForm):
     mail: Annotated[str, Field(max_length=1000)]
+
+
+class MessageForm(Form):
+    handle: Annotated[str, Field(max_length=200)]
 
 
 def no_host() -> ApiError:
@@ -71,7 +76,7 @@ def state_of(record: Record, snapshot: Snapshot, now: datetime) -> str | None:
     if record.type != "upload" or state not in ("published", "failed"):
         return None
     if record.attention == "archive_failed":
-        return "archive_failed"
+        return "keep_out_failed" if record.targets == ["mixcloud"] else "archive_failed"
     if record.since is None or time_of(record.since) + SHOWN < now:
         return None
     if state == "failed":
@@ -87,7 +92,9 @@ class Admin:
         self.folder = folder
         self.uploads = uploads
         self.clock = clock
-        self.last = Snapshot(set(), [], {})  # what was read last, for the time when the second server is not reachable
+        # What was read last, for the time when the second server is not reachable
+        self.last = Snapshot(set(), [], {})
+        self.messages: list[Message] = []
 
     def _log(self, action: str) -> None:
         self.state.log(self.clock(), action)
@@ -96,13 +103,15 @@ class Admin:
         now = self.clock()
         free, cron, problems = None, CronStatus(), []
         try:
-            snapshot = await self.folder.snapshot()
+            snapshot, messages = await self.folder.snapshot(), await self.folder.messages()
             free, cron = await self.folder.remote.free_bytes(), await self.folder.cron_status()
-            self.last = snapshot
+            self.last, self.messages = snapshot, messages
             if free_after(snapshot, free, self.settings) < self.settings.min_free_gb * GB:
                 problems.append("low_space")
             if cron.last_run is None or time_of(cron.last_run) + LATE < now:
                 problems.append("late_run")
+            if cron.last_check is not None and time_of(cron.last_check) + LATE_CHECK < now:
+                problems.append("late_check")
         except ApiError:
             free, problems = None, ["unreachable"]
         snapshot = self.last
@@ -119,8 +128,9 @@ class Admin:
         broken = sum(show["state"] not in ("waiting", "processing") for show in shows)
         return {
             "requests": requests, "shows": shows,
+            "messages": [{"handle": handle_of(message.name), "time": message.time, "text": message.text} for message in self.messages],
             "system": {"free_bytes": free, "last_run": cron.last_run, "problems": problems},
-            "counts": {"requests": len(requests), "attention": broken + len(problems)},
+            "counts": {"requests": len(requests), "attention": broken + len(problems) + len(self.messages)},
         }
 
     async def decide(self, form: Decision) -> dict:
@@ -136,6 +146,17 @@ class Admin:
                 raise ApiError(410, "gone", "This request was already decided or withdrawn.")
             await self.folder.remote.write_json(f"/decisions/{form.number}.json", form.model_dump())
         self._log(f"{form.decision} request {form.number}")
+        return {}
+
+    async def dismiss(self, form: MessageForm) -> dict:
+        """Removes the file of a message. Its name comes from the folder, never from the request."""
+        async with self.uploads.lock:
+            name = next((name for name in await self.folder.alert_names() if handle_of(name) == form.handle), None)
+            if name is None:
+                raise not_found("This message does not exist any more.")
+            await self.folder.remote.remove(f"/alerts/{name}")
+        self.messages = [message for message in self.messages if message.name != name]
+        self._log(f"dismiss message {hide_ids(name.removesuffix('.txt'))}")
         return {}
 
     # Hosts

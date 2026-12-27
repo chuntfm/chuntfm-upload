@@ -41,6 +41,7 @@ class Settings:
     quiet_hours: tuple[time, time] | None = (time(2, 40), time(5))
     archive_format: AudioFormat = AudioFormat("mp3", 320)
     mixcloud_format: AudioFormat = AudioFormat("mp3", 320)
+    space_alert_gb: float = 5
     max_file_gb: float = 4
     max_hours: float = 8
     min_seconds: float = 30

@@ -1,19 +1,23 @@
 // The form of the draft and of a correction: values, checks, texts, schedule and file selection.
 import { $, announce, capitalize, fill, fillRows, formatSize, plural, setFieldError } from "./dom.js";
 import { focusOn } from "./errors.js";
+import { parseHosts } from "./hosts.js";
 import { cleanShow, countCharacters, matchSchedule, nameLength, nameProblem, publishedName } from "./naming.js";
 import { renderList } from "./shows.js";
 import { player, showCut, showPosition } from "./sound.js";
 import { app, saveDraft } from "./state.js";
 import * as store from "./store.js";
+import { nameTargets, targetsOf } from "./targets.js";
 import { formatTime, formatTimeExact, parseTime } from "./timefmt.js";
 import { formatTracklist, parseTracklist } from "./tracklist.js";
 import { continueUpload, dropPending } from "./upload.js";
 import { go, resettle, setTitle } from "./views.js";
 
-const FIELDS = ["show", "date", "description", "tags", "tracklist"];
+const FIELDS = ["show", "date", "description", "tags", "hosts", "tracklist"];
 const EDIT_FIELDS = ["start", "end", "jingle-start", "jingle-end"];
-const LOCKED = [...FIELDS, ...EDIT_FIELDS, "recent", "custom-name-on", "custom-name", "set-start", "set-end"];
+const TARGETS = { mixcloud: "target-mixcloud", archive: "target-archive" };
+const ONLY_ON_MIXCLOUD = "Jingles and tagged hosts exist only on Mixcloud. These fields are hidden and not sent.";
+const LOCKED = [...FIELDS, ...EDIT_FIELDS, ...Object.values(TARGETS), "recent", "custom-name-on", "custom-name", "set-start", "set-end"];
 const MAX_DESCRIPTION = 1000;
 const MAX_TAGS = 5;
 const MAX_COVER_BYTES = 10_000_000;
@@ -35,7 +39,14 @@ export function writeFields(values) {
   for (const id of FIELDS) $(id).value = values[id] ?? "";
   $("custom-name-on").checked = (values.name ?? null) !== null;
   $("custom-name").value = values.name ?? values.typedName ?? "";
+  for (const [place, id] of Object.entries(TARGETS)) $(id).checked = targetsOf(values).includes(place);
 }
+
+// The ticked places
+export const readTargets = () => Object.keys(TARGETS).filter((place) => $(TARGETS[place]).checked);
+
+// Without Mixcloud a show has no jingles and no hosts. Their fields keep what was entered.
+const isForMixcloud = () => Boolean(app.correction) || !app.config.manages_archive || $("target-mixcloud").checked;
 
 export const fieldsFromDetails = (details) => ({
   show: details.show,
@@ -43,6 +54,7 @@ export const fieldsFromDetails = (details) => ({
   name: details.name ?? null,
   description: details.description,
   tags: (details.tags ?? []).join(", "),
+  hosts: (details.hosts ?? []).join(", "),
   tracklist: formatTracklist(details.tracklist)
 });
 
@@ -67,7 +79,7 @@ export function copyFiles(id) {
 
 export function saveFields() {
   if (app.correction) app.draft.corrections[app.correction.id] = readFields();
-  else Object.assign(app.draft, readFields(), { edit: readEditFields() });
+  else Object.assign(app.draft, readFields(), { edit: readEditFields(), targets: readTargets() });
   saveDraft();
 }
 
@@ -82,6 +94,7 @@ export function readDetails() {
     ...(name !== null && { name: name.trim() }),
     description: $("description").value.trim(),
     tags: tagList(),
+    hosts: isForMixcloud() ? parseHosts($("hosts").value).hosts : [],
     tracklist: parseTracklist($("tracklist").value).tracks
   };
 }
@@ -115,8 +128,8 @@ export function readEdit() {
   return {
     start: start > 0 ? start : null,
     end: end < duration - 0.1 ? end : null,
-    jingle_start: $("jingle-start").value || null,
-    jingle_end: $("jingle-end").value || null
+    jingle_start: (isForMixcloud() && $("jingle-start").value) || null,
+    jingle_end: (isForMixcloud() && $("jingle-end").value) || null
   };
 }
 
@@ -174,6 +187,8 @@ export function detailErrors() {
   if (tagList().length > MAX_TAGS) {
     errors.push({ id: "tags", text: `You entered ${tagList().length} tags. Remove some, so that at most ${MAX_TAGS} are left.` });
   }
+  const { problem: hostsProblem } = parseHosts($("hosts").value);
+  if (hostsProblem && isForMixcloud()) errors.push({ id: "hosts", text: hostsProblem });
   const unread = parseTracklist($("tracklist").value).errors;
   if (unread.length) {
     const lines = unread.map(({ line, text }) => `Line ${line}: "${text}".`).join(" ");
@@ -185,11 +200,14 @@ export function detailErrors() {
   return errors;
 }
 
+const targetErrors = () => (app.config.manages_archive && !readTargets().length
+  ? [{ id: "target-mixcloud", text: "Choose Mixcloud, the station's restream, or both." }] : []);
+
 const soundErrors = () => (app.duration === null ? [] : readCut().errors);
 
 // The errors of the whole draft. A resumed upload keeps its details, so only the cover is checked.
 export const draftErrors = () =>
-  (app.resumable ? coverErrors() : [...fileErrors(), ...detailErrors(), ...soundErrors()]);
+  (app.resumable ? coverErrors() : [...fileErrors(), ...targetErrors(), ...detailErrors(), ...soundErrors()]);
 
 // ---------- Texts that follow the form ----------
 
@@ -241,8 +259,18 @@ function renderSoundButton() {
   $("open-sound").classList.toggle("has-error", soundErrors().length > 0);
 }
 
+// Shows the choice of the places, and jingles and hosts only if the show goes to Mixcloud.
+function renderTargets() {
+  const { manages_archive: isManaged, jingles } = app.config;
+  $("step-targets").hidden = app.place?.view !== "form" || !isManaged;
+  fill($("targets-hint"), isForMixcloud() ? "" : ONLY_ON_MIXCLOUD);
+  $("hosts-field").hidden = !isForMixcloud();
+  $("jingles").hidden = !jingles.length || !isForMixcloud();
+}
+
 export function render() {
   renderName();
+  renderTargets();
   const date = $("date").value;
   const now = new Date();
   const today = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((n) => String(n).padStart(2, "0")).join("-");
@@ -284,6 +312,8 @@ function changeButton(name, target) {
   return button;
 }
 
+const FINAL = "After the upload you cannot change where the show goes, only delete it.";
+
 function renderReview() {
   const { file, duration } = app;
   const details = readDetails();
@@ -306,14 +336,17 @@ function renderReview() {
       rows.push(["Jingles", first || last ? `Start: ${first ?? "none"}. End: ${last ?? "none"}` : "None", "jingle-start"]);
     }
   } else if (file) rows.push(["Sound", "Not changed. The file is uploaded as it is."]);
+  if (app.config.manages_archive) rows.push(["Goes to", nameTargets(readTargets()), "target-mixcloud", "where the show goes"]);
   rows.push(
     ["Cover image", $("cover").files[0]?.name ?? "None", "cover"],
     ["Description", details.description || "None", "description"],
     ["Tags", details.tags.join(", ") || "None", "tags"],
+    ...(isForMixcloud() ? [["Hosts on Mixcloud", details.hosts.join(", ") || "None", "hosts", "hosts on Mixcloud"]] : []),
     ["Tracklist", details.tracklist.length ? plural(details.tracklist.length, "track") : "None", "tracklist"]
   );
   fillRows($("review"), rows.map(([name, value, target, label = name.toLowerCase()]) =>
     [name, value, target && !$(target).disabled && changeButton(label, target)]));
+  fill($("review-targets"), app.config.manages_archive ? FINAL : "");
 }
 
 // Says which files have to be selected again after a reload.
@@ -412,6 +445,13 @@ $("custom-name-on").addEventListener("change", () => {
   }
 });
 
+for (const id of Object.values(TARGETS)) {
+  $(id).addEventListener("change", () => {
+    setFieldError("target-mixcloud", "");
+    if (id === "target-mixcloud" && !$(id).checked) announce(ONLY_ON_MIXCLOUD);
+  });
+}
+
 // ---------- Selecting files ----------
 
 function describeFile(file, duration) {
@@ -424,7 +464,7 @@ function describeFile(file, duration) {
 // Fills the form with the details of the unfinished upload that belongs to the selected file.
 function takePending(pending) {
   app.resumable = pending;
-  const values = fieldsFromDetails(pending.body);
+  const values = { ...fieldsFromDetails(pending.body), targets: targetsOf(pending.body) };
   Object.assign(app.draft, values);
   if (app.correction) return; // written when the draft is opened again
   writeFields(values);

@@ -12,6 +12,9 @@ ID = r"[0-9a-f]{32}"
 Place = Literal["mixcloud", "archive"]
 Format = Literal["mp3", "wav", "aiff", "flac", "m4a", "ogg"]
 FORMATS = ["mp3", "wav", "aiff", "flac", "m4a", "ogg"]
+TARGETS = [["mixcloud", "archive"], ["mixcloud"], ["archive"]]  # where a host can want a show, the first one is the default
+MAX_HOSTS = 2
+USERNAME = r"[A-Za-z0-9_-]{1,50}"  # on Mixcloud
 
 
 def _line(text: str) -> str:
@@ -31,6 +34,18 @@ def _date(text: str) -> str:
     return text
 
 
+def _hosts(names: list[str]) -> list[str]:
+    if len(names) > MAX_HOSTS or len({name.casefold() for name in names}) != len(names):
+        raise ValueError("too many or repeated usernames")
+    return names
+
+
+def _targets(places: list[str]) -> list[str]:
+    if places not in TARGETS:
+        raise ValueError("not one of the choices")
+    return places
+
+
 Id = Annotated[str, StringConstraints(pattern=rf"^{ID}$")]
 KeyId = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{12}$")]
 Line = Annotated[str, Field(max_length=1000), AfterValidator(_line)]
@@ -39,6 +54,8 @@ Time = Annotated[str, AfterValidator(_time)]
 Date = Annotated[str, AfterValidator(_date)]
 Seconds = Annotated[float, Field(ge=0, le=1_000_000)]
 Number = Annotated[int, Field(ge=1, lt=2**53)]
+HostNames = Annotated[list[Annotated[str, StringConstraints(pattern=rf"^{USERNAME}$")]], AfterValidator(_hosts)]
+Targets = Annotated[list[Place], AfterValidator(_targets)]
 
 
 class Stored(BaseModel):
@@ -60,6 +77,7 @@ class Details(Stored):
     description: Text
     tags: list[Line]
     tracklist: list[Track]
+    hosts: HostNames = []  # usernames on Mixcloud that are tagged as hosts of the show
 
 
 class Edit(Stored):
@@ -91,16 +109,18 @@ class Record(Stored):
     edit: Edit | None = None
     cover: Literal["cover.jpg", "cover.png"] | None = None
     new_cover: bool = False
+    targets: Targets | None = ["mixcloud", "archive"]  # where the host wants the show, None for a correction
     # Written by the cron job
     length: int | None = Field(default=None, ge=0)
     url: Annotated[str, Field(max_length=1000, pattern=r"^https://\S+$")] | None = None
     mixcloud_key: Annotated[str, Field(max_length=1000, pattern=r"^/[^/\s]+/[^/\s]+/$")] | None = None
     places: list[Place] = []
-    notice: Literal["deletion_refused", "deletion_failed", "withdrawn_too_late", "mixcloud_refused", "approval_refused", "gone"] | None = None
+    notice: Literal["deletion_refused", "deletion_failed", "withdrawn_too_late", "mixcloud_refused", "approval_refused", "gone", "mixcloud_gone"] | None = None
     reason: Text | None = None
     attention: Literal["archive_failed", "check"] | None = None
     rate_limited: bool = False
     archive_file: Line | None = None
+    hosts_tagged: HostNames | None = None  # those of details.hosts that Mixcloud shows, None until the cron job has looked
 
     @property
     def audio(self) -> str:
@@ -135,4 +155,5 @@ class CronStatus(Stored):
     """status/cron.json: what the cron job says about itself."""
 
     last_run: Time | None = None
+    last_check: Time | None = None  # last complete daily check
     manages_archive: bool = False

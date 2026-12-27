@@ -14,6 +14,7 @@ from station.app import create_app
 from station.hosts import Hosts
 from station.settings import parse
 from station.state import State
+from station.uploads import handle_of
 
 API = Path(__file__).parent.parent
 VECTORS = json.loads((API.parent / "tests/fixtures/admin-vectors.json").read_text())["vectors"]
@@ -184,8 +185,16 @@ class World:
     def requests(self) -> list[dict]:
         return [json.loads(path.read_text()) for path in sorted((self.remote / "requests").iterdir())]
 
-    def ran(self, manages_archive: bool = True) -> None:
-        content = {"last_run": self.clock().strftime("%Y-%m-%dT%H:%M:%SZ"), "manages_archive": manages_archive}
+    def alert(self, key: str, text: str, time: str = "2026-12-26T06:00:00Z") -> str:
+        """Writes a message as the cron job does. Returns its handle."""
+        (self.remote / f"alerts/{key}.txt").write_text(f"{time}\n{text}\n")
+        return handle_of(f"{key}.txt")
+
+    def alerts(self) -> list[str]:
+        return sorted(path.name for path in (self.remote / "alerts").iterdir())
+
+    def ran(self, manages_archive: bool = True, last_check: str | None = None) -> None:
+        content = {"last_run": self.clock().strftime("%Y-%m-%dT%H:%M:%SZ"), "last_check": last_check, "manages_archive": manages_archive}
         (self.remote / "status/cron.json").write_text(json.dumps(content))
 
 

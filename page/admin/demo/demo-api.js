@@ -33,6 +33,13 @@ const shows = [
   { name: aired("Fog Horn Hour", 2), host: "Pola", state: "processing", since: ago(0.2), reason: null },
   { name: aired("Radio Kiosk", 0), host: "Kiosk Kollektiv", state: "waiting", since: ago(0.1), reason: null }
 ];
+const message = (handle, hours, ...lines) => ({ handle: handle.repeat(64), time: ago(hours), text: lines.join("\n") });
+let messages = [
+  message("a", 6, `"${aired("Slow Boat", 30)}" is no longer on Mixcloud. Somebody removed it there, or Mixcloud did.`, "It stays in the restream archive.",
+    "Nothing was deleted or sent again. If the show should be on Mixcloud, the host has to upload it again."),
+  message("b", 20, `"${aired("Tape Loops & Tea", 2)}" was not published.`, "The audio file could not be read."),
+  message("c", 54, "Less than 20 GB are free in the restream archive.")
+];
 let hosts = [
   { name: "Kiosk Kollektiv", mail: null, link_date: day(12), last_upload: ago(3), uploads: 3, needs_approval: false },
   { name: "Nachtbus", mail: "nachtbus@example.org", link_date: day(5), last_upload: ago(2), uploads: 1, needs_approval: true },
@@ -88,9 +95,18 @@ export function createClient({ key }) {
       return structuredClone({
         requests,
         shows,
+        messages,
         system: { free_bytes: isUnreachable ? null : 212e9, last_run: isUnreachable ? null : ago(0.15), problems },
-        counts: { requests: requests.length, attention: broken + problems.length }
+        counts: { requests: requests.length, attention: broken + problems.length + messages.length }
       });
+    },
+    async dismiss(handle) {
+      await act();
+      if (isUnreachable) fail(503, "unavailable");
+      const isGone = switches.has("gone") || !messages.some((entry) => entry.handle === handle);
+      messages = messages.filter((entry) => entry.handle !== handle);
+      if (isGone) fail(404, "not_found");
+      return {};
     },
     async decide({ number }) {
       await act();

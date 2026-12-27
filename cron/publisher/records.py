@@ -14,8 +14,9 @@ REQUIRED = object()
 
 FORMATS = ("mp3", "wav", "aiff", "flac", "m4a", "ogg")
 STATES = ("uploading", "approval", "waiting", "processing", "published", "failed", "deleted", "withdrawn")
-NOTICES = ("deletion_refused", "deletion_failed", "withdrawn_too_late", "mixcloud_refused", "approval_refused", "gone")
+NOTICES = ("deletion_refused", "deletion_failed", "withdrawn_too_late", "mixcloud_refused", "approval_refused", "gone", "mixcloud_gone")
 PLACES = ("mixcloud", "archive")
+BOTH, ONLY_MIXCLOUD, ONLY_ARCHIVE = ["mixcloud", "archive"], ["mixcloud"], ["archive"]  # where a host can want a show
 
 MAX_DESCRIPTION, MAX_TAGS, MAX_TAG, MAX_TRACKS, MAX_TRACK_TEXT = 1000, 5, 100, 500, 300
 MAX_HOSTS = 2
@@ -127,6 +128,12 @@ def hosts(value):
     return found
 
 
+def targets(value):
+    """One of the three choices, exactly as the API writes them."""
+    _need(value in (BOTH, ONLY_MIXCLOUD, ONLY_ARCHIVE))
+    return value
+
+
 TRACK = {"start": (optional(seconds), REQUIRED), "artist": (line, REQUIRED), "title": (line, REQUIRED)}
 DETAILS = {
     "show": (line, REQUIRED), "date": (day, REQUIRED), "name": (optional(line), REQUIRED), "description": (text(5000), REQUIRED),
@@ -160,6 +167,7 @@ RECORD = {
     "length": (optional(whole(0)), None),
     "url": (optional(address), None),
     "mixcloud_key": (optional(mixcloud_key), None),
+    "targets": (optional(targets), BOTH),
     "places": (list_of(one_of(*PLACES)), []),
     "notice": (optional(one_of(*NOTICES)), None),
     "reason": (optional(text(5000)), None),
@@ -210,6 +218,11 @@ def clean_reason(reason: str | None) -> str | None:
     return " ".join(CONTROL.sub(" ", reason).split()) or None if reason else None
 
 
+def targets_of(record: dict) -> list[str]:
+    """Where the host wants the show. Own records from before the choice existed have no such field."""
+    return record.get("targets") or BOTH
+
+
 def clear_results(record: dict) -> None:
     """Empties the fields that only the cron job sets."""
     record.update(
@@ -230,6 +243,10 @@ def check_upload(record: dict, upload: str, settings: Settings) -> None:
     _must(record["type"] == "upload" and record["upload"] is None, "not an upload")
     _must(record["state"] in ("approval", "waiting"), "the state is not possible here")
     _must(record["finished"] and record["ext"] and record["edit"], "a value is missing")
+    _must(record["targets"], "the places are missing")
+    if record["targets"] == ONLY_ARCHIVE:
+        _must(not (record["edit"]["jingle_start"] or record["edit"]["jingle_end"]), "a show for the archive only has no jingles")
+        _must(not record["details"]["hosts"], "a show for the archive only has no hosts on Mixcloud")
     _check_details(record, settings)
 
 

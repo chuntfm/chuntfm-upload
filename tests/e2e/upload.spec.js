@@ -96,11 +96,12 @@ test("details survive a reload, and the page asks for the audio file again", asy
   const jingle = await page.locator("#jingle-end").inputValue();
   await page.locator("#description").fill("Two hours of rain.");
   await page.locator("#tags").fill("ambient, dub");
+  await page.locator("#hosts").fill("anna_dub, @Bert");
   await page.locator("#tracklist").fill("0:10 A - One");
   await page.reload();
   await expect(page.locator("#reload-note")).toBeVisible();
   await expect(page.locator("#reload-note")).toContainText(/select the audio file \(60-seconds\.wav\) again/i);
-  const values = { show: SHOW, date: "2026-12-21", description: "Two hours of rain.", tags: "ambient, dub", tracklist: "0:10 A - One" };
+  const values = { show: SHOW, date: "2026-12-21", description: "Two hours of rain.", tags: "ambient, dub", hosts: "anna_dub, @Bert", tracklist: "0:10 A - One" };
   for (const [id, value] of Object.entries(values)) await expect(page.locator(`#${id}`)).toHaveValue(value);
   await chooseFile(page);
   await expect(page.locator("#start")).toHaveValue("0:05");

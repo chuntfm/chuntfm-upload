@@ -18,6 +18,7 @@ export function createClient({ api, key }) {
     },
     logout: () => call("logout", "POST"),
     overview: () => call("overview"),
+    dismiss: (handle) => call("messages/dismiss", "POST", { handle }),
     decide: (body) => call("decisions", "POST", body),
     hosts: () => call("hosts"),
     addHost: (body) => call("hosts", "POST", body),

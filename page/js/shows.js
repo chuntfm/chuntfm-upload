@@ -4,9 +4,10 @@ import { $, announce, explain, fill, fillRows, plural, settings } from "./dom.js
 import { clearErrors, showApiError, showErrors } from "./errors.js";
 import { copyFiles, detailErrors, fieldsFromDetails, fillDate, readDetails, readFields, writeFields } from "./form.js";
 import { cleanShow } from "./naming.js";
-import { isGone, isLeaving, panelFits, removalText, renderRemoval } from "./remove.js";
+import { goneText, isGone, isLeaving, panelFits, removalText, renderRemoval } from "./remove.js";
 import { app, clientFor, saveDraft } from "./state.js";
 import * as store from "./store.js";
+import { isComplete, targetsOf } from "./targets.js";
 import { go, rescueFocus, resettle, select, setTitle } from "./views.js";
 
 const POLL_MS = 60_000;
@@ -21,20 +22,25 @@ const STATES = {
   deleted: { word: "Deleted", look: "gone" },
   withdrawn: { word: "Withdrawn", look: "gone" }
 };
+const PUBLISHED = { word: "Published", look: "done" };
 const UNKNOWN = { word: "Not known yet", look: "active" };
 
-// The label and the controls of a show. They follow from its state and from the places where it still is.
+const isForMixcloud = (entry) => targetsOf(entry).includes("mixcloud");
+
+// The label and the controls of a show. They follow from its state, from the places where the host wanted it and from
+// those where it still is.
 // open and edit say whether these buttons are offered, remove lists the places that can be chosen for deletion.
-export function describeShow({ state, places, removal }) {
+export function describeShow({ state, places, targets, removal }) {
+  const wanted = targetsOf({ targets });
   const none = { open: false, edit: false, remove: [] };
   const managed = app.config.manages_archive;
-  const left = places ?? ["mixcloud", "archive"];
+  const left = places ?? wanted;
   const onMixcloud = left.includes("mixcloud");
   if (state === "published") {
     const remove = left.filter((place) => place === "mixcloud" || managed);
-    if (!onMixcloud) return { ...none, word: "Not on Mixcloud", look: "gone", remove };
-    const isComplete = !managed || left.includes("archive");
-    return { word: isComplete ? "Published" : "On Mixcloud, not in the restream", look: "done", open: true, edit: true, remove };
+    const isWhole = isComplete(wanted, left) || (onMixcloud && !managed);
+    if (!onMixcloud) return { ...none, ...(isWhole ? PUBLISHED : { word: "Not on Mixcloud", look: "gone" }), remove };
+    return { ...PUBLISHED, ...(!isWhole && { word: "On Mixcloud, not in the restream" }), open: true, edit: true, remove };
   }
   const isWithdrawal = state === "deleting" && ["approval", "waiting", "processing"].includes(removal?.from);
   if (isWithdrawal) return { ...none, word: "Withdrawing", look: "active" };
@@ -42,7 +48,7 @@ export function describeShow({ state, places, removal }) {
 }
 const isOpen = (name) => !["published", "failed", "deleted", "withdrawn"].includes(name);
 
-const details = new Map(); // details of the shows as the server gave them
+const details = new Map(); // details and hosts_tagged of the shows as the server gave them
 const part = (selector) => document.querySelector(`#show-view ${selector}`);
 
 // ---------- List ----------
@@ -138,6 +144,8 @@ $("new-upload").addEventListener("click", () => {
 
 const NOTE = "Processing can take about an hour. You can close this page. Keep your recording until the show is published.";
 const APPROVAL = "The station has to approve this show before it is published.";
+const LINK = "You can edit the details in every browser with your personal link. To delete this show in another browser, save its edit link. Keep it private.";
+const LINK_RESTREAM = "The details of a show that is not on Mixcloud cannot be edited. To delete this show in another browser, save its edit link. Keep it private.";
 export const noteOf = (state) => (state === "approval" ? `${APPROVAL} You can close this page. Keep your recording until then.` : NOTE);
 
 // The way of a show: done, now, next. A published show has passed all steps. The approval is only shown while it is needed.
@@ -162,15 +170,28 @@ function renderProgress() {
     published: "Your show is published. Select it in the list to open it.",
     failed: "Your show was not published. Select it in the list to see the reason."
   }[state] ?? noteOf(state);
+  if (view === "done") $("done-link-text").textContent = isForMixcloud(store.getUpload(selected)) ? LINK : LINK_RESTREAM;
 }
 
 const withReason = (text, reason) => (reason ? `${text} Reason: ${reason}` : text);
 
-// Explains the state of a show, or what happened to it last. Empty if there is nothing to say.
-function explainShow(entry) {
-  const { state, notice, reason } = entry;
+// Says where a published show is not, if the host wanted only one place.
+function explainTargets(entry) {
+  const { state, places } = entry;
+  const wanted = targetsOf(entry);
+  if (state !== "published" || wanted.length > 1 || !isComplete(wanted, places ?? wanted)) return "";
+  if (!isForMixcloud(entry)) return "The show is in the station's restream and not on Mixcloud, as you chose.";
+  return app.config.manages_archive ? "The show is not in the station's restream, as you chose." : "";
+}
+
+// Explains the state of a show. Empty if there is nothing to say.
+const explainShow = (entry) => [explainLast(entry), explainTargets(entry)].filter(Boolean).join(" ");
+
+// What happened to a show last
+function explainLast(entry) {
+  const { state, places, notice, reason } = entry;
   const cause = reason ? `: ${reason.trim().replace(/\.$/, "")}` : "";
-  const inRestream = state === "published" && app.config.manages_archive ? " It is in the station's restream." : "";
+  const inRestream = state === "published" && app.config.manages_archive && places?.includes("archive") ? " It is in the station's restream." : "";
   if (isLeaving(state)) return removalText(entry);
   switch (notice) {
     case "deletion_refused": return withReason("The station did not approve the deletion.", reason);
@@ -179,6 +200,7 @@ function explainShow(entry) {
     case "mixcloud_refused": return `Mixcloud did not accept this show${cause}.${inRestream}`;
     case "approval_refused": return withReason("The station did not approve this show.", reason);
     case "gone": return "This show is no longer on Mixcloud.";
+    case "mixcloud_gone": return goneText(entry);
     default:
       if (state === "failed") return `Reason: ${reason ?? "not known"} Write to ${settings.contact} if you need help.`;
       return removalText(entry);
@@ -191,6 +213,19 @@ function explainCorrection({ state, reason, notice }) {
   if (state !== "failed") return "Changes sent. You can edit again when they are published. This can take about an hour.";
   if (notice === "gone") return "Your changes were not published. This show is no longer on Mixcloud.";
   return `Your changes were not published. Reason: ${reason ?? "not known"}`;
+}
+
+// One line for each host: whether Mixcloud tagged it. Only the name if the show is not on Mixcloud.
+function describeHosts({ hosts, hosts_tagged: tagged }, onMixcloud) {
+  const status = (name) => (!tagged ? "not checked yet" : tagged.includes(name) ? "tagged" : "not tagged");
+  return (hosts ?? []).map((name) => (onMixcloud ? `${name}: ${status(name)}` : name)).join("\n");
+}
+
+// Says why a host is not tagged and what to do. Empty if there is nothing to do.
+function explainHosts({ hosts, hosts_tagged: tagged }, canEdit) {
+  if (!tagged || (hosts ?? []).every((name) => tagged.includes(name))) return "";
+  const why = `Mixcloud only tags accounts that accepted the station's invitation. Write to ${settings.contact} to get one.`;
+  return canEdit ? `${why} After it was accepted, press "Edit details" and then "Send changes".` : why;
 }
 
 export function renderShow() {
@@ -222,18 +257,21 @@ export function renderShow() {
   if (url) part(".show-link").href = url;
   part(".edit").hidden = !look.edit || isCorrecting || !app.config.allow_edits;
   part(".refresh").hidden = !(isOpen(state) || (state === "published" && isCorrecting));
-  const isFinal = ["failed", "deleting", "deleted", "withdrawn"].includes(state) || (state === "published" && !look.edit);
+  const isFinal = ["failed", "deleting", "deleted", "withdrawn"].includes(state) || (state === "published" && look.look === "gone");
   part(".edit-link").hidden = isFinal || isHandle(selected) || !app.config.allow_edits;
   part(".buttons").hidden = [...part(".buttons").children].every((element) => element.hidden);
   const hasDetails = ["published", "requested"].includes(state);
   const shown = hasDetails && details.get(selected);
   $("show-details").hidden = !shown;
+  fill($("hosts-note"), shown && look.open ? explainHosts(shown, !part(".edit").hidden) : "");
   if (shown) {
     fillRows($("show-details"), [
       ["Date on air", shown.date],
       ["Description", shown.description || "None"],
       ["Tags", (shown.tags ?? []).join(", ") || "None"],
-      ["Tracklist", shown.tracklist?.length ? plural(shown.tracklist.length, "track") : "None"]
+      ["Tracklist", shown.tracklist?.length ? plural(shown.tracklist.length, "track") : "None"],
+      // Last, because the note about it follows
+      ...(isForMixcloud(entry) ? [["Hosts on Mixcloud", describeHosts(shown, look.open) || "None"]] : [])
     ]);
   } else if (hasDetails) refresh(selected);
 }
@@ -250,9 +288,9 @@ const stateOf = ({ state, places }) => (state === "published" && places?.length 
 
 // Stores the answer of the server. A new entry gets the given position in the list.
 function saveAnswer(id, answer, job, position) {
-  const { name, url, reason, places, notice } = answer;
-  store.saveUpload(id, { state: stateOf(answer), name: name ?? store.getUpload(id).name, url, reason, places, notice, job }, position);
-  details.set(id, answer.details ?? {});
+  const { name, url, reason, places, targets, notice } = answer;
+  store.saveUpload(id, { state: stateOf(answer), name: name ?? store.getUpload(id).name, url, reason, places, targets, notice, job }, position);
+  details.set(id, { ...answer.details, hosts_tagged: answer.hosts_tagged });
 }
 
 const hasChanged = (before, now) => describeShow(now).word !== describeShow(before).word ||
@@ -441,6 +479,8 @@ export async function openCorrection(id) {
     const status = await source.status(id);
     saveAnswer(id, status, status.correction ?? undefined);
     if (app.place.selected !== id || app.uploading) return renderList();
+    // The edit link of a show that never was on Mixcloud only serves to delete it.
+    if (!isForMixcloud(store.getUpload(id))) return void updateShown(id);
     const { edit, word } = describeShow(store.getUpload(id));
     const isWaiting = Boolean(status.correction) && isOpen(status.correction.state);
     if (!edit || isWaiting || !app.config.allow_edits) {
@@ -457,7 +497,7 @@ export async function openCorrection(id) {
       ...kept,
       id,
       source,
-      values: values ?? fieldsFromDetails(status.details),
+      values: { ...fieldsFromDetails(status.details), ...values }, // unsent changes of an older page have no hosts
       text: `${status.name}${values ? ". Your unsent changes were restored." : ""}`
     });
     go({ selected: id, view: "correction" });

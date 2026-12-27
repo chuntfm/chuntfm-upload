@@ -1,6 +1,7 @@
 // Demo client: same interface as js/api.js, without a server.
 import { ApiError, handleOf, isHandle } from "../js/api.js";
 import { publishedName } from "../js/naming.js";
+import { targetsOf } from "../js/targets.js";
 
 const PREFIX = "chunt-upload-demo:";
 const switches = new Set(new URLSearchParams(location.search).getAll("demo").flatMap((value) => value.split(",")));
@@ -53,11 +54,12 @@ function uploadStatus(item) {
   if (age < 4000) return { state: "waiting" };
   if (age < 8000) return { state: "processing" };
   if (item.fails) return { state: "failed", reason: "The audio file could not be read. Please export it again and upload it once more." };
-  if (item.refused) {
+  const wanted = targetsOf(item);
+  if (item.refused && wanted.includes("mixcloud")) {
     const refusal = { notice: "mixcloud_refused", reason: "This audio is already on Mixcloud" };
-    return WITHOUT_ARCHIVE ? { state: "failed", ...refusal } : { state: "published", places: ["archive"], ...refusal };
+    return WITHOUT_ARCHIVE || !wanted.includes("archive") ? { state: "failed", ...refusal } : { state: "published", places: ["archive"], ...refusal };
   }
-  return { state: "published", places: item.places ?? (WITHOUT_ARCHIVE ? ["mixcloud"] : ["mixcloud", "archive"]) };
+  return { state: "published", places: item.places ?? (WITHOUT_ARCHIVE ? ["mixcloud"] : wanted) };
 }
 
 // A deletion waits 4 seconds for the station and is carried out 4 seconds later. A withdrawal takes 4 seconds.
@@ -73,7 +75,7 @@ function statusOf(item) {
   const age = fast ? Infinity : Date.now() - removal.at;
   if (removal.withdraw) {
     if (age < 4000) return { state: "deleting" };
-    return removal.outcome === "late" ? { state: "published", places: ["mixcloud", "archive"], notice: "withdrawn_too_late" } : { state: "withdrawn" };
+    return removal.outcome === "late" ? { state: "published", places: targetsOf(item), notice: "withdrawn_too_late" } : { state: "withdrawn" };
   }
   if (removal.places.length) {
     if (age < 4000) return { state: "requested", places: before.places };
@@ -105,10 +107,22 @@ function detailsOf(item) {
     .reduce((details, job) => ({ ...details, ...job.details }), item.details);
 }
 
-const pickDetails = ({ show, date, name = null, description, tags, tracklist }) =>
-  ({ show, date, name, description, tags, tracklist });
+// Without hosts in a correction, the earlier ones stay.
+const pickDetails = ({ show, date, name = null, description, tags, tracklist, hosts }) =>
+  ({ show, date, name, description, tags, tracklist, hosts });
+
+// Every account accepted the invitation, except those whose name starts with "new".
+const taggedHosts = (hosts) => hosts.filter((name) => !name.toLowerCase().startsWith("new"));
+
+// A show that somebody removed on Mixcloud
+const REMOVED = {
+  id: "demo-show-removed-on-mixcloud", size: 1, finished: 1, jobs: [],
+  settled: { state: "published", places: ["archive"], notice: "mixcloud_gone" },
+  details: { show: "Slow Boat", date: "2026-11-27", name: null, description: "Songs about rivers.", tags: ["folk"], tracklist: [], hosts: [] }
+};
 
 export function createClient() {
+  if (switches.has("mixcloud-gone") && !localStorage.getItem(PREFIX + REMOVED.id)) save(REMOVED);
   const config = async () => (await file("config.json")).json();
   return {
     async config() {
@@ -136,7 +150,7 @@ export function createClient() {
       const id = known?.id ?? newId();
       if (!known) {
         save({
-          id, reference: body.reference, size: 0, total: body.size, details: pickDetails(body), jobs: [],
+          id, reference: body.reference, size: 0, total: body.size, details: pickDetails(body), targets: body.targets, jobs: [],
           fails: switches.has("failed"), refused: switches.has("mixcloud-refuses"),
           approval: switches.has("refuse-show") ? "refused" : switches.has("needs-approval") ? "granted" : null
         });
@@ -187,7 +201,7 @@ export function createClient() {
       const item = load(id);
       const { station } = await config();
       const { state, places = [], notice = null, reason = null } = statusOf(item);
-      const details = detailsOf(item);
+      const details = { hosts: [], ...detailsOf(item) };
       const answer = {
         id,
         state,
@@ -195,10 +209,12 @@ export function createClient() {
         name: publishedName(details, station),
         url: places.includes("mixcloud") ? "https://example.org/demo-show" : null,
         places,
+        targets: targetsOf(item),
         notice,
         reason,
         correction: correctionOf(item),
-        details
+        details,
+        hosts_tagged: places.includes("mixcloud") ? taggedHosts(details.hosts) : null
       };
       return name === id ? answer : withoutIds(answer);
     },
@@ -207,7 +223,7 @@ export function createClient() {
       const item = load(await idOf(name));
       const { state, places } = statusOf(item);
       if (state !== "published") throw new ApiError(422, "validation", "Only published shows can be corrected.");
-      if (!places.includes("mixcloud")) throw new ApiError(410, "gone", "This show is no longer on Mixcloud.");
+      if (!places.includes("mixcloud")) throw new ApiError(410, "gone", "This show is not on Mixcloud, so it cannot be corrected.");
       if (["waiting", "processing"].includes(correctionOf(item)?.state)) {
         throw new ApiError(409, "correction_waiting", "Changes to this show are still waiting.");
       }

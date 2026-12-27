@@ -11,7 +11,7 @@ const sizes = {
 for (const [size, options] of Object.entries(sizes)) {
   test.describe(size, () => {
     test.use(options);
-    for (const name of ["list with shows", "empty", "editing", "sound panel", "name panel", "errors", "check", "cancel question", "published", "delete errors", "deleted", "withdraw panel", "not on Mixcloud", "not in the restream", "waiting for approval", "notes in the list", "correction", "correction, name panel"]) {
+    for (const name of ["list with shows", "empty", "editing", "sound panel", "name panel", "errors", "restream only", "no place", "check", "cancel question", "published", "delete errors", "deleted", "withdraw panel", "not on Mixcloud", "published in the restream only", "not in the restream", "waiting for approval", "notes in the list", "correction", "correction, name panel"]) {
       test(`no horizontal scrolling: ${name}`, async ({ page }) => {
         await states[name](page);
         await page.screenshot({ path: `${screens}${size}-${name.replace(/\W+/g, "-")}.png`, fullPage: true, scale: "css" });

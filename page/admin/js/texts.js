@@ -24,12 +24,15 @@ export const STATES = {
   stuck: { word: "Stuck", needsAttention: true, text: "The show is not finished after 3 hours." },
   deletion_failed: { word: "Deletion failed", needsAttention: true, text: "The show could not be deleted." },
   archive_failed: { word: "Not in the archive", needsAttention: true, text: "The show is on Mixcloud. The archive step is repeated." },
+  // Only for shows that the host wants on Mixcloud alone
+  keep_out_failed: { word: "May reach the restream", needsAttention: true, text: "The host chose only Mixcloud, and the show is there. The station's nightly job could not be told yet to skip it. This is tried again in every run." },
   check: { word: "Check Mixcloud", needsAttention: true, text: "The show failed but may be on Mixcloud. Please look there." }
 };
 
 export const PROBLEMS = {
   low_space: "There is little free space.",
   late_run: "The cron job has not run on time.",
+  late_check: "The daily check was not completed in the last 36 hours.",
   unreachable: "The second server cannot be reached. The lists may be out of date."
 };
 

@@ -32,6 +32,9 @@ header { flex-wrap: wrap; row-gap: 0; }
 .shows li { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s3); padding: var(--s3) var(--edge); }
 .shows li + li { border-top: 1px solid var(--seam); }
 .shows li > :is(.hint, .reason) { flex: 0 0 100%; }
+#messages-list li { align-items: baseline; }
+#messages-list .hint { flex: 0 0 9rem; }
+#messages-list .text { flex: 1 1 20rem; overflow-wrap: anywhere; white-space: pre-line; }
 #system-details > div { grid-template-columns: 11rem minmax(0, 1fr); }
 
 /* Hosts: a table if there is room, otherwise one block for each host */

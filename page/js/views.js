@@ -9,7 +9,7 @@ import { app } from "./state.js";
 import * as store from "./store.js";
 
 const VIEWS = {
-  form: { parts: ["form-intro", "step-file", "step-details", "step-more", "form-actions"], title: "form-title" },
+  form: { parts: ["form-intro", "step-file", "step-targets", "step-details", "step-more", "form-actions"], title: "form-title" },
   review: { parts: ["step-review", "review-box"], title: "review-title" },
   progress: { parts: ["step-review", "progress-box"], title: "progress-title" },
   done: { parts: ["step-review", "progress-box"], title: "progress-title" },

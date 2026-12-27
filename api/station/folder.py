@@ -5,14 +5,16 @@ import logging
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 
 from pydantic import ValidationError
 
-from station.errors import unavailable
+from station.errors import ApiError, unavailable
 from station.hosts import CONTROL
 from station.records import ID, CronStatus, Decision, Record, Request, Stored
-from station.remote import Missing, Refused, Remote
+from station.remote import Entry, Missing, Refused, Remote
 from station.state import State
+from station.times import text_of, time_of
 
 log = logging.getLogger("station")
 AUDIO_TYPES = {
@@ -21,7 +23,24 @@ AUDIO_TYPES = {
 }
 MAX_JINGLE = 20_000_000
 NUMBER = r"[1-9][0-9]{0,14}"
+ALERT = r"[a-z0-9][a-z0-9-]{0,199}\.txt"
+MAX_MESSAGES = 100
+MAX_MESSAGE = 4_000
+UNREADABLE = "This message cannot be read. Its file is in the folder alerts on the second server."
 NOT_PUBLISHED = ("approval", "waiting", "processing", "failed")  # an empty delete request withdraws these
+
+
+def hide_ids(text: str) -> str:
+    return re.sub(r"[0-9a-f]{32,}", "(ID hidden)", text, flags=re.IGNORECASE)
+
+
+@dataclass(frozen=True)
+class Message:
+    """A file in alerts/. The text holds no upload IDs, the name can."""
+
+    name: str
+    time: str
+    text: str
 
 
 @dataclass
@@ -145,6 +164,35 @@ class Folder:
             return await self._load("/status/cron.json", CronStatus) or CronStatus()
         except Refused:
             return CronStatus()
+
+    # Messages of the cron job
+
+    async def _alerts(self) -> list[Entry]:
+        return [entry for entry in await self.remote.listing("/alerts") if entry.kind == "file" and re.fullmatch(ALERT, entry.name)]
+
+    async def alert_names(self) -> list[str]:
+        return [entry.name for entry in await self._alerts()]
+
+    async def messages(self) -> list[Message]:
+        """The latest messages, newest first."""
+        latest = sorted(await self._alerts(), key=lambda entry: entry.changed, reverse=True)[:MAX_MESSAGES]
+        found = await asyncio.gather(*map(self._message, latest))
+        return sorted(filter(None, found), key=lambda message: message.time, reverse=True)
+
+    async def _message(self, entry: Entry) -> Message | None:
+        """The first line of the file is the time. Returns None if the file is gone."""
+        try:
+            async with self.slots:
+                content = await self.remote.read(f"/alerts/{entry.name}", MAX_MESSAGE)
+            first, *rest = content.decode().splitlines()
+            time = text_of(time_of(first))
+        except Missing:
+            return None
+        except (Refused, ApiError, ValueError):
+            return Message(entry.name, text_of(datetime.fromtimestamp(entry.changed, UTC)), UNREADABLE)
+        lines = [CONTROL.sub("", line) for line in rest]
+        text = "\n".join(line for line in lines if not line.strip().startswith("ID:")).strip()
+        return Message(entry.name, time, hide_ids(text) or UNREADABLE)
 
     # Jingles
 

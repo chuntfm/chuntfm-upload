@@ -1,6 +1,6 @@
 // The Sound panel: player, cut, jingles and preview.
 import { $, announce, setFieldError } from "./dom.js";
-import { readCut, render, saveFields } from "./form.js";
+import { readCut, readEdit, render, saveFields } from "./form.js";
 import { createPlayer } from "./player.js";
 import { app } from "./state.js";
 import { formatTime, formatTimeExact } from "./timefmt.js";
@@ -122,7 +122,7 @@ async function preview(part) {
     : { from: Math.max(start, end - PREVIEW_SECONDS), to: end }];
   silence();
   const run = previewRun;
-  const name = $(`jingle-${part}`).value;
+  const name = readEdit()[`jingle_${part}`];
   let note = "";
   if (name) {
     const url = await jingleUrl(name).catch(() => null);

@@ -1,5 +1,6 @@
 // What is shown: a section, its panel, or the login. Each step is an entry in the browser history.
 import { $, announce, fill, isVisible, plural } from "../../js/dom.js";
+import { renderMessages } from "./messages.js";
 import { fillAdd, fillHost, hostOf, renderHosts } from "./hosts.js";
 import { fillRequest, renderRequests, requestOf } from "./requests.js";
 import { renderShows } from "./shows.js";
@@ -72,6 +73,7 @@ export function render() {
   renderCounts();
   renderRequests();
   renderShows();
+  renderMessages();
   renderHosts();
   $("open-add").setAttribute("aria-expanded", String(app.place?.panel === "panel-add"));
   if (app.place) rescueFocus(focused);

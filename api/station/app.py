@@ -14,10 +14,10 @@ from starlette.middleware.cors import CORSMiddleware
 from starlette.requests import ClientDisconnect
 
 from station import times
-from station.admin import Admin, HostForm, LoginForm, NameForm, SendForm, no_host
+from station.admin import Admin, HostForm, LoginForm, MessageForm, NameForm, SendForm, no_host
 from station.errors import ApiError, invalid, invalid_key, too_large
 from station.folder import Folder
-from station.forms import CorrectionForm, DeleteForm, StartForm
+from station.forms import NO_TARGET, CorrectionForm, DeleteForm, StartForm
 from station.hosts import Host, Hosts, UnknownHost
 from station.login import Login
 from station.records import Decision
@@ -32,6 +32,8 @@ SENTENCES = {
     "date": "Enter the full date when the show was on air.",
     "tracklist": "The tracklist cannot be read.",
     "tags": "The tags cannot be read.",
+    "hosts": "The hosts on Mixcloud cannot be read.",
+    "targets": NO_TARGET,
     "reason": "The reason has at most 500 characters.",
     "mail": "Enter a complete mail address, or leave the field empty.",
     "name": "Enter a valid name.",
@@ -194,6 +196,11 @@ def create_app(settings: Settings, clock: Callable[[], datetime] = times.now) ->
     async def decisions(request: Request):
         need_session(request)
         return await admin.decide(await read(request, Decision))
+
+    @app.post(f"{base}/admin/messages/dismiss")
+    async def dismiss_message(request: Request):
+        need_session(request)
+        return await admin.dismiss(await read(request, MessageForm))
 
     @app.get(f"{base}/admin/hosts")
     async def list_hosts(request: Request):

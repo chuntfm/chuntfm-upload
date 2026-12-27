@@ -28,6 +28,7 @@ class Settings:
     mail_from: str
     mail_command: tuple[str, ...]
     max_link_mails_per_day: int
+    alert_to: str  # empty: no mail
     max_file_gb: float
     max_name_chars: int
     max_hours: float

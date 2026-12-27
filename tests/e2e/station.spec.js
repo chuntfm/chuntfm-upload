@@ -2,7 +2,7 @@
 import { expect, test } from "@playwright/test";
 import {
   checkStatus, confirmDelete, entry, expectState, KEY, openPage, openPanel, openWithServer, openWithShows, OTHER_KEY,
-  PROCESSING, PUBLISHED, refuse, selectEntry, SHOW, upload
+  PROCESSING, PUBLISHED, refuse, selectEntry, SHOW, states, upload
 } from "./helpers.js";
 
 const ID = "d".repeat(32);
@@ -51,7 +51,7 @@ test("without the archive of this system, the page offers and mentions only Mixc
   await expect(reason(page)).toHaveText("Deletion requested for Mixcloud. The station has to approve it. Nothing is removed before that.");
   await checkNow(page);
   await expectState(page, "Deleted");
-  await expect(page.locator("#detail")).not.toContainText("restream");
+  await expect(page.locator("#detail")).not.toContainText("restream", { useInnerText: true });
 });
 
 test("a show that Mixcloud refuses is only in the restream", async ({ page }) => {
@@ -118,6 +118,29 @@ test("a show that got through is published although it was withdrawn", async ({ 
   await expect(page.locator("#open-delete")).toHaveText("Delete show");
 });
 
+const AGAIN = "You can upload it again.";
+for (const [what, changes, word, text, config] of [
+  ["in the restream", { places: ["archive"] }, "Not on Mixcloud", `This show was removed on Mixcloud, but it is still in the station's restream. ${AGAIN}`],
+  ["nowhere", { state: "deleted", places: [] }, "Deleted", `This show was removed on Mixcloud, and it is not in the station's restream. ${AGAIN}`],
+  ["chosen for Mixcloud only", { state: "deleted", places: [], targets: ["mixcloud"] }, "Deleted", `This show was removed on Mixcloud, and it is not in the station's restream. ${AGAIN}`],
+  ["archive not managed", { state: "deleted", places: [] }, "Deleted", `This show was removed on Mixcloud. ${AGAIN}`, { manages_archive: false }]
+]) {
+  test(`a show that was removed on Mixcloud says so: ${what}`, async ({ page }) => {
+    await openWithServer(page, () => show({ url: null, notice: "mixcloud_gone", ...changes }), { config, uploads: [{ id: ID, name: NAME, state: "published" }] });
+    await selectEntry(page, ID);
+    await expectState(page, word);
+    await expect(reason(page)).toHaveText(text);
+    await expect(page.locator("#show-view .edit")).toBeHidden();
+    await expect(page.locator("#show-view .show-link")).toBeHidden();
+    await expect(page.locator("#open-delete")).toBeVisible({ visible: word !== "Deleted" });
+  });
+}
+
+test("the demo has a show that was removed on Mixcloud", async ({ page }) => {
+  await states["removed on Mixcloud"](page);
+  await expect(reason(page)).toHaveText(`This show was removed on Mixcloud, but it is still in the station's restream. ${AGAIN}`);
+});
+
 // ---------- Corrections ----------
 
 test("a show cannot be edited while a correction waits", async ({ page }) => {
@@ -163,7 +186,7 @@ test("a correction of a show that is gone on Mixcloud says so", async ({ page })
 
 for (const [error, text] of [
   [refuse(409, "correction_waiting"), "Changes to this show are still waiting. You can edit it again when they are published."],
-  [refuse(410, "gone"), "This show is no longer on Mixcloud."],
+  [refuse(410, "gone"), "This show is not on Mixcloud, so it cannot be edited."],
   [refuse(429, "limit_reached", "The limit of corrections for today is reached."), "The limit of corrections for today is reached. Write to mail@chunt.org if you need help."]
 ]) {
   test(`a refused correction is explained: ${error.error}`, async ({ page }) => {

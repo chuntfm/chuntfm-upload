@@ -4,6 +4,7 @@ import { $, announce, explain, fill, setFieldError } from "./dom.js";
 import { corrections, describeShow, refresh } from "./shows.js";
 import { app, clientFor, saveDraft } from "./state.js";
 import * as store from "./store.js";
+import { targetsOf } from "./targets.js";
 import { closePanel, firstPlace, go, resettle } from "./views.js";
 
 const PLACES = { mixcloud: "Mixcloud", archive: "the station's restream archive" };
@@ -17,8 +18,15 @@ export const isGone = (state) => ["deleted", "withdrawn"].includes(state);
 
 const nameOf = (places) => places.map((place) => PLACES[place]).filter(Boolean).join(" and ");
 
+// For a show that the daily check did not find on Mixcloud any more
+export function goneText({ places }) {
+  if (!app.config.manages_archive) return "This show was removed on Mixcloud. You can upload it again.";
+  const restream = places?.includes("archive") ? "but it is still in the station's restream" : "and it is not in the station's restream";
+  return `This show was removed on Mixcloud, ${restream}. You can upload it again.`;
+}
+
 // Says what happens to a show that is being removed, or what happened to it. Empty for all other shows.
-export function removalText({ state, places: left = [], notice, removal }) {
+export function removalText({ state, places: left = [], targets, notice, removal }) {
   const places = removal?.places ?? [];
   if (state === "requested") {
     return `Deletion requested${places.length ? ` for ${nameOf(places)}` : ""}. The station has to approve it. Nothing is removed before that.`;
@@ -27,11 +35,12 @@ export function removalText({ state, places: left = [], notice, removal }) {
     if (removal?.from === "processing") return "Withdrawal requested. The station tries to stop the show. This can take up to an hour.";
     if (isUnpublished(removal?.from)) return "Withdrawal requested. The show will not be published. This can take up to an hour.";
     if (removal?.from === "failed") return "The upload is being deleted. This can take up to an hour.";
-    const restream = app.config.manages_archive && (!removal || places.includes("archive")) ? " The restream changes the next night." : "";
+    const restream = app.config.manages_archive && (removal ? places : targetsOf({ targets })).includes("archive") ? " The restream changes the next night." : "";
     return `The station approved the deletion. The show is being removed${places.length ? ` from ${nameOf(places)}` : ""}. This can take up to an hour.${restream}`;
   }
   if (state === "withdrawn") return "The show was not published.";
   if (state === "deleted") {
+    if (notice === "mixcloud_gone") return goneText({ places: left });
     if (notice === "gone") return "This show is no longer on Mixcloud.";
     if (places.length) return `Removed from ${nameOf(places)}.`;
     return removal?.from === "failed" ? "The upload was deleted." : "The show was deleted.";
@@ -68,7 +77,8 @@ export function renderRemoval() {
     clearRemovalErrors();
   }
   if (view !== "show") return;
-  const { state, name } = store.getUpload(selected);
+  const { state, name, targets } = store.getUpload(selected);
+  const where = targetsOf({ targets }).includes("mixcloud") ? "on Mixcloud" : "in the restream";
   const isWithdrawal = isUnpublished(state);
   $("open-delete").hidden = !canRemove(selected);
   $("forget-show").hidden = !isGone(state);
@@ -88,7 +98,7 @@ export function renderRemoval() {
   $("delete-restream").hidden = app.config.manages_archive;
   fill($("delete-text"), {
     published: "The station has to approve the deletion. Nothing is removed before that.",
-    processing: "The station tries to stop it. If the show is already on Mixcloud, it stays published and you can delete it there.",
+    processing: `The station tries to stop it. If the show is already ${where}, it stays published and you can delete it there.`,
     failed: "This show was not published. The upload will be deleted."
   }[state] ?? (isWithdrawal ? "The show will not be published." : ""));
 }
@@ -108,6 +118,7 @@ $("step-delete").addEventListener("input", ({ target }) => {
 function explainRemoval(error) {
   switch (error.code) {
     case "not_found": return "This show cannot be deleted with this link.";
+    case "gone": return "This show is not on Mixcloud.";
     case "limit_reached": return "You cannot delete more shows today. Please try again tomorrow.";
     default: return explain(error);
   }

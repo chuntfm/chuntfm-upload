@@ -163,6 +163,11 @@ for (const width of [1440, 375]) {
     await tabTo(page, "#section-shows .refresh");
     await press(page);
     await expect(live(page)).toHaveText("The lists are up to date.");
+    await restart(page);
+    await tabTo(page, "#messages-list button");
+    await press(page);
+    await expect(live(page)).toHaveText("The message was dismissed.");
+    await expect(page.locator("#shows-title")).toBeFocused();
 
     // A new host, its link, a mail, a new link and the end of the link
     await back("hosts");

@@ -58,7 +58,7 @@ export function showErrors(errors) {
 
 export function showApiError(error) {
   const errors = Object.entries(error.fields ?? {}).map(([field, text]) => {
-    const id = { size: "file", ext: "file", duration: "file", name: $("custom-name-on").checked ? "custom-name" : "show" }[field] ?? field;
+    const id = { size: "file", ext: "file", duration: "file", targets: "target-mixcloud", name: $("custom-name-on").checked ? "custom-name" : "show" }[field] ?? field;
     return $(`${id}-error`) ? { id, text } : { text };
   });
   showErrors(errors.length ? errors : [{ text: explain(error) }]);

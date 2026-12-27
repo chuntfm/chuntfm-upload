@@ -171,9 +171,9 @@ for (const [name, error, text] of [
 
 // ---------- Shows ----------
 
-test("the shows and the state of the system are listed and cannot be changed", async ({ page }) => {
+test("the shows and the state of the system are listed, and only messages can be dismissed", async ({ page }) => {
   await openLoggedIn(page);
-  await expect(page.locator("#go-shows")).toContainText("3 need attention");
+  await expect(page.locator("#go-shows")).toContainText("6 need attention");
   await openSection(page, "shows");
   const attention = page.locator("#attention-list li");
   await expect(attention).toHaveCount(3);
@@ -183,28 +183,110 @@ test("the shows and the state of the system are listed and cannot be changed", a
   await expect(page.locator("#progress-list li")).toHaveCount(2);
   await expect(page.locator("#system-details")).toContainText("212.0 GB");
   await expect(page.locator("#system-details")).toContainText("Reachable");
-  await expect(section(page, "shows").locator("button")).toHaveText(["Refresh"]);
+  await expect(section(page, "shows").locator("button")).toHaveText(["Refresh", /^Dismiss /, /^Dismiss /, /^Dismiss /]);
   await expect(section(page, "shows").locator("a, input")).toHaveCount(0);
 });
 
 test("every state has its words, also an unknown one", async ({ page }) => {
-  const shows = ["waiting", "processing", "refused", "failed", "stuck", "deletion_failed", "archive_failed", "check", "new"]
+  const shows = ["waiting", "processing", "refused", "failed", "stuck", "deletion_failed", "archive_failed", "keep_out_failed", "check", "new"]
     .map((state) => ({ name: state, host: "Pola", state, since: "2026-12-25T10:00:00Z", reason: null }));
   await openStation(page, (step) => (step === "overview" ? { ...OVERVIEW, shows, counts: { requests: 1, attention: 1 } } : undefined));
   await expect(page.locator("#go-shows")).toContainText("1 needs attention");
   await openSection(page, "shows");
   await expect(page.locator("#attention-list .state")).toHaveText([
-    "Status: Not on Mixcloud", "Status: Not published", "Status: Stuck", "Status: Deletion failed", "Status: Not in the archive", "Status: Check Mixcloud", "Status: Unknown"
+    "Status: Not on Mixcloud", "Status: Not published", "Status: Stuck", "Status: Deletion failed", "Status: Not in the archive", "Status: May reach the restream", "Status: Check Mixcloud", "Status: Unknown"
   ]);
   await expect(page.locator("#progress-list .state")).toHaveText(["Status: Waiting", "Status: Processing"]);
+  await expect(page.locator("#attention-list li", { hasText: "Not in the archive" })).toContainText("The show is on Mixcloud. The archive step is repeated.");
+  await expect(page.locator("#attention-list li", { hasText: "May reach the restream" })).toContainText(
+    "The host chose only Mixcloud, and the show is there. The station's nightly job could not be told yet to skip it. This is tried again in every run."
+  );
 });
 
 test("an unreachable second server is named", async ({ page }) => {
   await states["shows, second server unreachable"](page);
-  await expect(page.locator("#go-shows")).toContainText("4 need attention");
+  await expect(page.locator("#go-shows")).toContainText("7 need attention");
   await expect(page.locator("#problems")).toContainText("The second server cannot be reached. The lists may be out of date.");
   await expect(page.locator("#system-details")).toContainText("Not reachable");
   await expect(page.locator("#system-details")).toContainText("Not known");
+});
+
+test("a late daily check is named", async ({ page }) => {
+  await openStation(page, (step) => (step === "overview" ? { ...OVERVIEW, system: { ...OVERVIEW.system, problems: ["late_check"] }, counts: { requests: 1, attention: 1 } } : undefined));
+  await openSection(page, "shows");
+  await expect(page.locator("#problems li")).toHaveText(["The daily check was not completed in the last 36 hours."]);
+});
+
+// ---------- Messages from the server ----------
+
+const messages = (page) => page.locator("#messages-list li");
+const dismissButton = (page, text) => messages(page).filter({ hasText: text }).getByRole("button", { name: /^Dismiss the message of / });
+const MESSAGES = [
+  { handle: "1".repeat(64), time: "2026-12-25T10:00:00Z", text: "First line.\n\nSecond <b>line</b>." },
+  { handle: "2".repeat(64), time: "2026-12-24T10:00:00Z", text: "Another one." }
+];
+const withMessages = (list) => ({ ...OVERVIEW, messages: list, counts: { requests: 1, attention: list.length } });
+
+test("messages of the demo are listed and dismissed", async ({ page }) => {
+  await openLoggedIn(page);
+  await openSection(page, "shows");
+  await expect(page.getByRole("heading", { name: "Messages from the server" })).toBeVisible();
+  await expect(messages(page)).toHaveCount(3);
+  await expect(messages(page).first()).toContainText(/^\d{4}-\d\d-\d\d, \d\d:\d\d"Slow Boat @ ChuntFM \S+" is no longer on Mixcloud\./);
+  for (const [text, left] of [["Slow Boat", "5"], ["Tape Loops", "4"], ["restream archive", "3"]]) {
+    await dismissButton(page, text).click();
+    await expect(message(page)).toHaveText("The message was dismissed.");
+    await expect(live(page)).toHaveText("The message was dismissed.");
+    await expect(messages(page).filter({ hasText: text })).toHaveCount(0);
+    await expect(page.locator("#shows-title")).toBeFocused();
+    await expect(page.locator("#go-shows")).toContainText(`${left} need attention`);
+  }
+  await expect(page.locator("#messages")).toBeHidden();
+});
+
+test("a message keeps its lines and is shown as text, and only its handle is sent", async ({ page }) => {
+  let list = MESSAGES;
+  const calls = await openStation(page, (step) => {
+    if (step === "messages/dismiss") list = list.slice(1);
+    return step === "overview" ? withMessages(list) : undefined;
+  });
+  await expect(page.locator("#go-shows")).toContainText("2 need attention");
+  await openSection(page, "shows");
+  await expect(messages(page).first().locator(".text")).toHaveText(MESSAGES[0].text, { useInnerText: true });
+  await expect(messages(page).locator("b")).toHaveCount(0);
+  await dismissButton(page, "First line").click();
+  await expect(messages(page)).toHaveCount(1);
+  await expect(page.locator("#go-shows")).toContainText("1 needs attention");
+  const { method, body } = calls.find(({ step }) => step === "messages/dismiss");
+  expect([method, body]).toEqual(["POST", { handle: MESSAGES[0].handle }]);
+});
+
+test("without messages there is no section, also with an older server", async ({ page }) => {
+  let list = [];
+  await openStation(page, (step) => (step === "overview" ? withMessages(list) : undefined));
+  await openSection(page, "shows");
+  await expect(page.locator("#messages")).toBeHidden();
+  const { messages: _, ...older } = OVERVIEW;
+  await page.route("**/api/admin/overview", (route) => route.fulfill({ json: older }));
+  await section(page, "shows").locator(".refresh").click();
+  await expect(message(page)).toHaveText("The lists are up to date.");
+  await expect(page.locator("#messages")).toBeHidden();
+});
+
+test("a message that is gone leaves the list, and one that could not be dismissed stays", async ({ page }) => {
+  let error = refuse(503, "unavailable");
+  let list = MESSAGES;
+  await openStation(page, (step) => (step === "messages/dismiss" ? error : step === "overview" ? withMessages(list) : undefined));
+  await openSection(page, "shows");
+  await dismissButton(page, "Another").click();
+  await expect(message(page)).toHaveText("Error: The second server cannot be reached. Nothing was changed. Please try again later.");
+  await expect(messages(page)).toHaveCount(2);
+  await expect(dismissButton(page, "Another")).toBeFocused();
+  error = refuse(404, "not_found");
+  list = MESSAGES.slice(0, 1);
+  await dismissButton(page, "Another").click();
+  await expect(message(page)).toHaveText("This message was already dismissed.");
+  await expect(messages(page)).toHaveCount(1);
 });
 
 // ---------- Hosts ----------

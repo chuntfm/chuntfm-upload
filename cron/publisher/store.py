@@ -117,6 +117,20 @@ class Store:
     def limit(self, until: datetime) -> None:
         self._save_state("rate-limit.json", text_of(until + timedelta(seconds=1)))
 
+    def times(self) -> dict[str, str]:
+        """When the last run and the last complete daily check ended."""
+        return self._load_state("times.json", {})
+
+    def save_times(self, times: dict[str, str]) -> None:
+        self._save_state("times.json", times)
+
+    def listed(self) -> dict[str, str] | None:
+        """Key and name of all shows of the account at the last complete daily check."""
+        return self._load_state("shows.json", None)
+
+    def save_listed(self, shows: dict[str, str]) -> None:
+        self._save_state("shows.json", shows)
+
     # Decisions
 
     def was_used(self, signature: str, number: int) -> bool:

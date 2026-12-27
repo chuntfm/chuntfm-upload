@@ -48,11 +48,12 @@ def read_form(content_type: str, body: bytes) -> tuple[dict[str, str], dict[str,
 
 
 class MockMixcloud:
-    """uploads, edits and deletes hold what happens to the next requests, in order. After that everything works.
+    """uploads, edits, deletes, lists and looks hold what happens to the next requests, in order. After that everything works.
 
     uploads: ok, no_key, late, 500, 500_stored, drop, answer_lost, timeout, invalid, rate_limit, forbidden, garbage
     edits: ok, 500, 500_done, answer_lost, refused, refused_200, rate_limit
     deletes: ok, 500, 500_done, answer_lost, refused, rate_limit
+    lists (pages of the list of shows) and looks (single shows): ok, 500, answer_lost, garbage, rate_limit
     """
 
     def __init__(self, user: str, token: str | None = None, clock=lambda: datetime.now(timezone.utc), port: int = 0):
@@ -61,6 +62,8 @@ class MockMixcloud:
         self.uploads: list[str] = []
         self.edits: list[str] = []
         self.deletes: list[str] = []
+        self.lists: list[str] = []
+        self.looks: list[str] = []
         self.shows: list[dict] = []
         self.requests: list[Seen] = []
         self.reports_length = True
@@ -148,11 +151,17 @@ class MockMixcloud:
         if handler.command == "GET" and path.path == f"/{self.user}/cloudcasts/":
             if not self.listing_works:
                 return self.answer(handler, 500, {})
+            if self.fails(handler, self.lists):
+                return None
             query = parse_qs(path.query)
             first, count = int(query.get("offset", ["0"])[0]), int(query.get("limit", ["20"])[0])
             newest = sorted(self.visible(), key=lambda show: show["created"], reverse=True)
-            return self.answer(handler, 200, {"data": [self.describe(show, self.lists_hosts) for show in newest[first:first + count]], "paging": {}})
+            following = f"{self.address}{path.path}?limit={count}&offset={first + count}"
+            paging = {"next": following} if first + count < len(newest) else {}
+            return self.answer(handler, 200, {"data": [self.describe(show, self.lists_hosts) for show in newest[first:first + count]], "paging": paging})
         if handler.command == "GET":
+            if self.fails(handler, self.looks):
+                return None
             for show in self.shows:
                 if unquote(show["key"]) == unquote(path.path) and show["visible"] <= self.clock():
                     return self.answer(handler, 200, self.describe(show))
@@ -180,6 +189,19 @@ class MockMixcloud:
     def limit(self, handler) -> None:
         error = {"type": "RateLimitException", "message": "Too many requests", "retry_after": self.retry_after}
         self.answer(handler, 403, {"error": error}, Retry_After=str(self.retry_after))
+
+    def fails(self, handler, answers: list[str]) -> bool:
+        """Takes the next entry of lists or looks, and answers if it is a failure."""
+        how = answers.pop(0) if answers else "ok"
+        if how == "500":
+            self.answer(handler, 500, {})
+        elif how == "answer_lost":
+            self.cut(handler)
+        elif how == "garbage":
+            self.answer(handler, 200, {"unexpected": []})
+        elif how == "rate_limit":
+            self.limit(handler)
+        return how != "ok"
 
     @staticmethod
     def cut(handler) -> None:

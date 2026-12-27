@@ -1,5 +1,6 @@
 """The bodies that the upload page sends, and the rules for them."""
 
+import re
 from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
@@ -7,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from station.errors import invalid, too_large
 from station.hosts import CONTROL
 from station.naming import clean_show, published_name, squeeze
-from station.records import FORMATS, Date, Details, Edit
+from station.records import FORMATS, MAX_HOSTS, TARGETS, USERNAME, Date, Details, Edit
 from station.settings import Settings
 
 MAX_DESCRIPTION = 1000
@@ -16,6 +17,7 @@ MAX_TAG = 100
 MAX_TRACKS = 500
 MAX_TRACK_TEXT = 300
 TOLERANCE = 0.1  # seconds, as on the page
+NO_TARGET = "Choose Mixcloud, the station's restream, or both."
 
 
 class Form(BaseModel):
@@ -35,6 +37,7 @@ class DetailsForm(Form):
     description: str
     tags: list[str]
     tracklist: list[TrackForm]
+    hosts: list[str] = []
 
 
 class EditForm(Form):
@@ -50,6 +53,7 @@ class StartForm(DetailsForm):
     size: Annotated[int, Field(ge=0, lt=2**53)]
     ext: str
     duration: Annotated[float, Field(ge=0)] | None
+    targets: list[str] = TARGETS[0]
 
 
 class CorrectionForm(DetailsForm):
@@ -93,9 +97,15 @@ def read_details(form: DetailsForm, settings: Settings) -> tuple[Details, str]:
         fields["tracklist"] = f"The tracklist has {len(tracks)} tracks. At most {MAX_TRACKS} are possible."
     elif not all(is_line(track["artist"], MAX_TRACK_TEXT) and is_line(track["title"], MAX_TRACK_TEXT) for track in tracks):
         fields["tracklist"] = f"Each track needs an artist and a title with at most {MAX_TRACK_TEXT} characters each."
+    if len(form.hosts) > MAX_HOSTS:
+        fields["hosts"] = f"You entered {len(form.hosts)} usernames. At most {MAX_HOSTS} are possible."
+    elif not all(re.fullmatch(USERNAME, host) for host in form.hosts):
+        fields["hosts"] = "A Mixcloud username has 1 to 50 characters: letters from a to z, numbers, hyphens and underscores."
+    elif len({host.casefold() for host in form.hosts}) != len(form.hosts):
+        fields["hosts"] = "You entered the same username twice."
     if fields:
         raise invalid(fields)
-    details = Details(show=show, date=form.date, name=name, description=description, tags=tags, tracklist=tracks)
+    details = Details(show=show, date=form.date, name=name, description=description, tags=tags, tracklist=tracks, hosts=form.hosts)
     return details, published
 
 
@@ -128,6 +138,24 @@ def read_audio(form: StartForm, settings: Settings, jingles: dict[str, str]) -> 
     if fields:
         raise invalid(fields)
     return Edit(**edit.model_dump())
+
+
+def read_targets(form: StartForm, manages_archive: bool) -> list[str]:
+    """Checks where the show should go. Without Mixcloud it has no jingles and no hosts."""
+    fields = {}
+    if form.targets not in TARGETS:
+        fields["targets"] = NO_TARGET
+    elif form.targets != TARGETS[0] and not manages_archive:
+        fields["targets"] = "This choice is not possible at the moment. Select both places."
+    elif "mixcloud" not in form.targets:
+        for field in ("jingle_start", "jingle_end"):
+            if getattr(form.edit, field) is not None:
+                fields[field] = "Jingles exist only on Mixcloud. Remove the jingle, or choose Mixcloud as well."
+        if form.hosts:
+            fields["hosts"] = "Hosts are tagged only on Mixcloud. Remove them, or choose Mixcloud as well."
+    if fields:
+        raise invalid(fields)
+    return form.targets
 
 
 def _mp3_frame(head: bytes, at: int) -> int:

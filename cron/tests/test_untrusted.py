@@ -125,6 +125,11 @@ TRACK = {"start": 1, "artist": "A", "title": "B"}
     {"details.hosts": ["a", "b", "c"]}, {"details.hosts": ["pola", "Pola"]}, {"details.hosts": ["a b"]}, {"details.hosts": [""]},
     {"details.hosts": ["x" * 51]}, {"details.hosts": ["pola\n"]}, {"details.hosts": ["p\u00f6la"]}, {"details.hosts": ["../x"]},
     {"details.hosts": [5]}, {"details.hosts": "pola"}, {"details.hosts": None}, {"hosts_tagged": "pola"}, {"hosts_tagged": ["a", "b", "c"]},
+    {"targets": None}, {"targets": []}, {"targets": "archive"}, {"targets": ["moon"]}, {"targets": ["archive", "mixcloud"]}, {"targets": [["archive"]]},
+    {"targets": ["archive", "archive"]}, {"targets": ["mixcloud", "archive", "archive"]}, {"targets": {"archive": True}}, {"targets": True},
+    {"targets": ["archive"], "details.hosts": ["pola"]},
+    {"targets": ["archive"], "edit": {"start": None, "end": None, "jingle_start": "Station ID", "jingle_end": None}},
+    {"targets": ["archive"], "edit": {"start": None, "end": None, "jingle_start": None, "jingle_end": "Bye"}},
 ], ids=str)
 def test_forged_values(world, changes):
     meta = world.meta(world.sounds.mp3)

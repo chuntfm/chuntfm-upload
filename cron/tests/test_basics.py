@@ -113,15 +113,41 @@ def api_classes() -> dict[str, dict[str, ast.AnnAssign]]:
     }
 
 
-PENDING = {"Details": "hosts", "Record": "hosts_tagged"}  # fields that the API does not have yet. They are compared as soon as it has them
+def test_the_hosts_follow_the_rules_of_the_api():
+    """Default, form and number of the usernames, and that none is there twice."""
+    text = (PROJECT / "api/station/records.py").read_text()
+    assert f'\nUSERNAME = r"{records.USERNAME}"' in text and f"\nMAX_HOSTS = {records.MAX_HOSTS}\n" in text
+    classes = api_classes()
+    for name, field, annotation, schema in (
+        ("Details", "hosts", "HostNames", records.DETAILS), ("Record", "hosts_tagged", "HostNames | None", records.RECORD),
+    ):
+        node = classes[name][field]
+        assert ast.unparse(node.annotation) == annotation and ast.literal_eval(node.value) == schema[field][1]
+    [check] = [node for node in ast.parse(text).body if isinstance(node, ast.FunctionDef) and node.name == "_hosts"]
+    of_the_api = {"MAX_HOSTS": records.MAX_HOSTS}
+    exec(ast.unparse(check), of_the_api)
+    for names in ([], ["anna"], ["anna", "bert"], ["anna", "Anna"], ["anna", "bert", "cora"]):
+        results = []
+        for accept in (records.hosts, of_the_api["_hosts"]):
+            try:
+                results.append(accept(names))
+            except ValueError:
+                results.append(None)
+        assert results[0] == results[1], names
 
 
-def check_hosts_of_the_api(node: ast.AnnAssign) -> None:
-    """Default, form and number of the usernames."""
-    text = "".join((PROJECT / f"api/station/{name}.py").read_text() for name in ("records", "forms", "hosts"))
-    assert ast.unparse(node.value) in ("[]", "Field(default_factory=list)") if node.target.id == "hosts" else node.value.value is None
-    assert records.USERNAME in text, "the pattern of a username"
-    assert re.search(rf"^MAX_HOSTS = {records.MAX_HOSTS}\b", text, re.MULTILINE), "MAX_HOSTS"
+def test_the_targets_follow_the_rules_of_the_api():
+    """Default and values, in the same order."""
+    tree = ast.parse((PROJECT / "api/station/records.py").read_text())
+    [allowed] = [ast.literal_eval(node.value) for node in tree.body if isinstance(node, ast.Assign) and node.targets[0].id == "TARGETS"]
+    assert allowed == [records.BOTH, records.ONLY_MIXCLOUD, records.ONLY_ARCHIVE]
+    node = api_classes()["Record"]["targets"]
+    assert ast.unparse(node.annotation) == "Targets | None" and ast.literal_eval(node.value) == records.RECORD["targets"][1] == allowed[0]
+    for choice in allowed:
+        assert records.targets(choice) == choice
+    for wrong in ([], ["archive", "mixcloud"], ["mixcloud", "mixcloud"], "archive"):
+        with pytest.raises(ValueError):
+            records.targets(wrong)
 
 
 @pytest.mark.parametrize(("name", "schema"), [
@@ -130,9 +156,7 @@ def check_hosts_of_the_api(node: ast.AnnAssign) -> None:
 ])
 def test_the_schema_is_the_one_of_the_api(name, schema):
     fields = api_classes()[name]
-    assert fields.keys() in (schema.keys(), schema.keys() - {PENDING.get(name)})
-    if PENDING.get(name) in fields:
-        check_hosts_of_the_api(fields[PENDING[name]])
+    assert fields.keys() == schema.keys()
     for field, node in fields.items():
         assert (node.value is None) == (schema[field][1] is records.REQUIRED), field
         accepts_none = "None" in ast.unparse(node.annotation)

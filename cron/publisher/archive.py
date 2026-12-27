@@ -2,8 +2,8 @@
 
 A nightly job of another user downloads every show of the Mixcloud account that is not in ARCHIVE_LIST and builds the
 playlist of the restream. This module places a version without jingles in the same folder under the same name, adds the
-line to the list, and writes ADDITIONAL_PLAYLIST with the shows that are not on Mixcloud. Files of the archive are
-removed only by publisher/deletions.py.
+line to the list, and writes ADDITIONAL_PLAYLIST with the shows that are not on Mixcloud. A show that the host does not
+want in the archive only gets the line. Files of the archive are removed only by publisher/deletions.py.
 """
 
 import os
@@ -86,10 +86,29 @@ def place(run: Run, show: dict, source: Path) -> None:
         files.remove(temporary)
         raise
     if show["record"]["mixcloud_key"]:
-        _add_line(run.settings.archive_list, f"mixcloud {_entry(show['record']['mixcloud_key'])}".encode())
+        _add_line(run.settings.archive_list, _line(show))
     _release(run, show["id"], name)
     show["record"].update(places=[*show["record"]["places"], "archive"], archive_file=name, attention=None)
     show["archive_size"] = size
+
+
+def keep_out(run: Run, show: dict) -> None:
+    """Notes a show in the list without placing a file, so that the nightly job does not download it. Safe to repeat.
+
+    Also in the night window: the nightly job reads the list once at its start and only appends to it.
+    """
+    if not run.settings.archive_handover:
+        raise Rejected("this system does not manage the archive")
+    _add_line(run.settings.archive_list, _line(show))
+
+
+def is_placed(run: Run, show: dict) -> bool:
+    """Whether the file of a show is there, for example from an interrupted run."""
+    return os.path.lexists(run.settings.archive_dir / file_name(show))
+
+
+def _line(show: dict) -> bytes:
+    return f"mixcloud {_entry(show['record']['mixcloud_key'])}".encode()
 
 
 def _add_line(path: Path, line: bytes) -> None:
@@ -129,6 +148,47 @@ def check_space(run: Run) -> None:
     """At most one alert a day."""
     if shutil.disk_usage(run.settings.archive_dir).free < run.settings.archive_alert_gb * GB:
         run.alert(f"archive-space-{text_of(run.now())[:10]}", f"Less than {run.settings.archive_alert_gb:g} GB are free in the restream archive.")
+
+
+def check_files(run: Run) -> None:
+    """Compares the files with the records of the shows. Changes nothing."""
+    if not os.path.isdir(run.settings.archive_dir) or not any(os.scandir(run.settings.archive_dir)):
+        raise FileNotFoundError("ARCHIVE_DIR")  # an empty folder is a disk that is not mounted, one alert instead of one per show
+    shows = run.store.published()
+    owned = {show["record"]["archive_file"] for show in shows}
+    for show in shows:
+        run.guard(f"check-{show['id']}", _check_file, run, show, owned)
+
+
+def _check_file(run: Run, show: dict, owned: set[str]) -> None:
+    record, upload = show["record"], show["id"]
+    if record["archive_file"]:
+        path, known = run.settings.archive_dir / record["archive_file"], show.get("archive_size")
+        size = os.lstat(path).st_size if files.is_file(path) else None
+        if size is not None and known in (None, size):
+            return run.solved(f"archive-changed-{upload}")
+        before = "unknown" if known is None else f"{known:,} bytes"
+        if size is None:
+            what = f"is missing in the restream archive.\nSize before: {before}. Size now: no file.\nIf nobody removed it on purpose, please put it back"
+        else:
+            what = (
+                f"has another file in the restream archive than the one that was placed there.\nSize before: {before}. Size now: {size:,} bytes.\n"
+                "It may be the version from Mixcloud, with jingles. Please listen to it and replace it if needed"
+            )
+        return run.alert(f"archive-changed-{upload}", f"\"{record['name']}\" {what}: {record['archive_file']}\nID: {upload}")
+    if records.targets_of(record) == records.ONLY_MIXCLOUD and record["state"] == "published":
+        try:
+            name = file_name(show)
+        except Rejected:
+            return None  # no file can have this name
+        if name in owned or not files.is_file(run.settings.archive_dir / name):
+            return run.solved(f"archive-unwanted-{upload}")
+        run.alert(
+            f"archive-unwanted-{upload}",
+            f"\"{record['name']}\" is in the restream archive, but the host wanted it on Mixcloud only.\n"
+            f"The nightly job probably downloaded it. Please remove this file from the archive: {name}\nID: {upload}",
+        )
+    return None
 
 
 # Additional playlist

@@ -1,0 +1,20 @@
+[project]
+name = "chuntfm-upload-cron"
+version = "1.0.0"
+description = "Cron job that publishes uploaded shows"
+requires-python = ">=3.10"
+dependencies = []
+
+[dependency-groups]
+dev = [
+  "pytest",
+]
+
+[tool.uv]
+package = false
+exclude-newer = "2026-12-19T00:00:00Z"
+
+[tool.pytest.ini_options]
+pythonpath = [".", "tests"]
+testpaths = ["tests"]
+markers = ["deletes: the test may send delete requests to the mock"]

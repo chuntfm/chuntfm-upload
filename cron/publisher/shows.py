@@ -1,0 +1,515 @@
+"""New shows: from queue/ through work/ to done/ or failed/.
+
+work/<id>/ holds only the files of the upload, so that a failed folder can be moved back to queue/.
+The own record is next to it in work/<id>.json. Its step says what is done:
+
+taken       moved out of the upload folder
+accepted    files, details and daily limit are checked
+approval    measured, waits for a signed approval
+measured    measured, may be published
+ready       the file for Mixcloud exists, nothing was sent
+sending     an upload was started and its outcome is not known
+sent        Mixcloud accepted the upload, the show is not verified
+verified    the show was found on Mixcloud
+failing     moves to failed/
+withdrawing is removed
+"""
+
+import logging
+import os
+import stat
+from collections.abc import Callable
+from datetime import timedelta
+from pathlib import Path
+
+from publisher import audio, files, records
+from publisher.files import Rejected
+from publisher.mixcloud import NotConnected, RateLimited, Refused, Unavailable, Unclear, form_fields
+from publisher.records import ID, text_of, time_of
+from publisher.run import Run
+from publisher.settings import GB, Settings
+
+log = logging.getLogger("cron")
+TOLERANCE = 0.1  # seconds, as on the page
+MAX_COVER = 10_000_000
+COVERS = {"cover.jpg": b"\xff\xd8\xff", "cover.png": b"\x89PNG\r\n\x1a\n"}
+SEARCH = timedelta(hours=1)  # how long a show with an unclear outcome is looked for
+SETTLE = timedelta(seconds=90)  # how long a run waits for a show that was just sent, before the next one is sent
+LOOK_EVERY = 5  # seconds between two looks during that time
+KEEP_FAILED = timedelta(days=14)
+KEEP_UNFINISHED = timedelta(hours=24)
+DAMAGED = "The upload did not arrive as expected. Please send the show again."
+
+
+class Failed(Exception):
+    """The show is not published. reason is for the host, detail for the station."""
+
+    def __init__(self, reason: str | None, detail: str = "", **end):
+        super().__init__(detail or reason)
+        self.end = {"reason": reason, "detail": detail or reason, "attention": None, "notice": None, "is_quiet": False, "keeps_files": True, **end}
+
+
+class Withdrawn(Exception):
+    pass
+
+
+# Taking shows from the queue
+
+def _peek(path: Path) -> dict:
+    """meta.json of a folder that was not checked yet, only to sort and to recognize corrections."""
+    try:
+        with files.opened_folder(path) as folder:
+            found = files.read_json("meta.json", folder)
+    except (FileNotFoundError, Rejected):
+        return {}
+    return found if isinstance(found, dict) else {}
+
+
+def _type(meta: dict) -> str:
+    return "edit" if meta.get("type") == "edit" else "upload"
+
+
+def is_correction(run: Run, upload: str) -> bool:
+    """Whether a folder in queue/ is a correction."""
+    return _type(_peek(run.folder / "queue" / upload)) == "edit"
+
+
+def _is_known(run: Run, upload: str, kind: str) -> bool:
+    """Whether the ID was used before. Only a failed show may come back, without its folder in failed/."""
+    store = run.store
+    if any(store.path(folder, upload).exists() or files.is_folder(folder / upload) for folder in (store.work, store.done)):
+        return True
+    earlier = store.load(store.failed, upload)
+    return files.is_folder(store.failed / upload) or store.was_edit(upload) or bool(earlier and "edit" in (kind, earlier.get("type")))
+
+
+def waiting(run: Run, kind: str = "upload") -> list[str]:
+    """The new shows in queue/, or the corrections (kind "edit"), in order of finished."""
+    found, names = [], files.names(run.folder / "queue")
+    if all(ID.fullmatch(name) for name in names):
+        run.solved("queue")
+    else:
+        run.alert("queue", "There is an entry in queue/ that is not an upload. It is ignored.")
+    for name in filter(ID.fullmatch, names):
+        meta = _peek(run.folder / "queue" / name)
+        if _type(meta) != kind:
+            continue
+        if _is_known(run, name, kind):
+            run.alert(f"known-{name}", f"queue/{name} has an ID that is already known. It is ignored.")
+            continue
+        finished = meta.get("finished")
+        found.append((finished if isinstance(finished, str) else "", name))
+    return [name for _, name in sorted(found)]
+
+
+def take(run: Run, upload: str, kind: str = "upload", steps: dict | None = None) -> None:
+    files.move(run.folder / "queue" / upload, run.store.work / upload)
+    advance(run, _new_job(run, upload, kind), steps)
+
+
+def _new_job(run: Run, upload: str, kind: str) -> dict:
+    """The own record of a folder that was just taken. A show that the station moved back keeps what is known about it."""
+    job = {"id": upload, "type": kind, "step": "taken", "taken": text_of(run.now()), "attempts": []}
+    if earlier := run.store.load(run.store.failed, upload):
+        job.update(attempts=earlier["attempts"], approved=earlier.get("approved"), is_repeated=True)
+        run.solved(f"failed-{upload}")
+    run.store.save(run.store.work, job)
+    run.store.remove(run.store.failed, upload)
+    return job
+
+
+def unfinished(run: Run, kind: str = "upload") -> list[dict]:
+    """The shows in work/, or the corrections (kind "edit"), in the order in which they were taken."""
+    jobs = [
+        run.store.load(run.store.work, upload) or _new_job(run, upload, _type(_peek(run.store.work / upload)))
+        for upload in run.store.uploads(run.store.work)
+    ]
+    return sorted((job for job in jobs if job.get("type", "upload") == kind), key=lambda job: job["taken"])
+
+
+# Steps
+
+def advance(run: Run, job: dict, steps: dict | None = None) -> None:
+    """Takes a show as far as possible, or a correction with its own steps.
+
+    Each step returns the next one, or None if the show has to wait or is done.
+    """
+    while True:
+        try:
+            following = (steps or STEPS)[job["step"]](run, job)
+        except Failed as failed:
+            following, job["end"] = "failing", failed.end
+        except Withdrawn:
+            following = "withdrawing"
+        except RateLimited as limit:
+            run.store.limit(limit.until)
+            following = None
+        except (Unavailable, NotConnected) as problem:
+            log.warning("%s has to wait: %s", job["id"], problem)
+            following = None
+        if following is None:
+            return
+        log.info("%s: %s", job["id"], following)
+        job["step"] = following
+        run.store.save(run.store.work, job)
+
+
+def check_files(run: Run, upload: str, check: Callable[[dict, str, Settings], None]) -> dict:
+    """Accepts only regular files with the expected names. check looks at the record. Returns the record."""
+    path = run.store.work / upload
+    if not files.is_folder(path):
+        raise Rejected("not a folder")
+    found = {name: os.lstat(path / name) for name in files.names(path)}
+    if any(not stat.S_ISREG(entry.st_mode) or entry.st_nlink != 1 for entry in found.values()):
+        raise Rejected("something in the folder is not a regular file")
+    try:
+        record = records.read_record(files.read_json(path / "meta.json"))
+    except FileNotFoundError:
+        raise Rejected("meta.json is missing") from None
+    check(record, upload, run.settings)
+    audio_name = record["ext"] and f"audio.{record['ext']}"  # a correction has none
+    names = {"meta.json", *filter(None, (audio_name, record["cover"]))}
+    if found.keys() != names:
+        raise Rejected("the files in the folder are not the expected ones")
+    if audio_name:
+        size = found[audio_name].st_size
+        if size != record["size"] or not 0 < size <= run.settings.max_file_gb * GB:
+            raise Rejected("the size of the audio file is not as announced")
+    if record["cover"]:
+        with files.open_file(path / record["cover"]) as file:
+            if found[record["cover"]].st_size > MAX_COVER or not file.read(8).startswith(COVERS[record["cover"]]):
+                raise Rejected("the cover is not an image that is accepted")
+    return record
+
+
+def _taken(run: Run, job: dict) -> str:
+    try:
+        record = check_files(run, job["id"], records.check_upload)
+    except Rejected as problem:
+        raise Failed(DAMAGED, f"The upload was rejected: {problem}") from None
+    records.clear_results(record)
+    if job.get("is_repeated") and record["state"] == "waiting":
+        record["queued"] = text_of(run.now())
+    job["record"] = record
+    most = run.settings.max_uploads_per_day
+    if not run.store.count_upload(job["id"], record["created"], run.now(), most, job.get("is_repeated", False)):
+        raise Failed(f"The station accepts at most {most} shows a day.", f"The daily limit of {most} shows was reached.")
+    return "accepted"
+
+
+def _audio(run: Run, job: dict) -> Path:
+    return run.store.work / job["id"] / f"audio.{job['record']['ext']}"
+
+
+def _accepted(run: Run, job: dict) -> str:
+    record, settings = job["record"], run.settings
+    start, end = record["edit"]["start"] or 0, record["edit"]["end"]
+    longest = settings.max_hours * 3600
+    try:
+        source = audio.probe(_audio(run, job))
+        length = audio.measure(source, max(end or 0, start + longest) + 1)
+    except (audio.AudioError, Rejected) as problem:
+        raise Failed("This file is not audio of a kind that is accepted.", f"The audio was rejected: {problem}") from None
+    end = None if end is None or end >= length else end
+    kept = (length if end is None else end) - start
+    if kept < settings.min_seconds - TOLERANCE:
+        raise Failed(f"The show is too short. At least {settings.min_seconds:g} seconds are needed after cutting.")
+    if kept > longest + TOLERANCE:
+        raise Failed(f"The show is too long. At most {settings.max_hours:g} hours are possible.")
+    job["audio"] = {"container": source.container, "length": length, "start": start or None, "end": end, "kept": kept}
+    record["length"] = int(kept)
+    if record["state"] == "approval":
+        if job.get("approved") != _approvable(job):
+            return "approval"
+        record["queued"] = text_of(run.now())
+    return "measured"
+
+
+def _approvable(job: dict) -> dict:
+    """What an approval is given for."""
+    return {"name": job["record"]["name"], "length": job["record"]["length"]}
+
+
+def approve(run: Run, job: dict) -> None:
+    """After a valid signed approval."""
+    job["approved"] = _approvable(job)
+    run.change(job["record"], "waiting", queued=text_of(run.now()))
+    job["step"] = "measured"
+    run.store.save(run.store.work, job)
+    run.write_status(job["record"])
+
+
+def refuse(run: Run, job: dict, reason: str | None) -> None:
+    """After a valid signed refusal."""
+    job["end"] = Failed(reason, notice="approval_refused", is_quiet=True, keeps_files=False).end
+    job["step"] = "failing"
+    run.store.save(run.store.work, job)
+    advance(run, job)
+
+
+def _approval(run: Run, job: dict) -> None:
+    run.write_status(job["record"])
+
+
+def _check_stop(run: Run, job: dict) -> None:
+    """Looks for a withdrawal and for a revoked link."""
+    if run.is_withdrawn(job["id"]):
+        raise Withdrawn
+    if run.is_revoked(job["record"]["key_id"]):
+        raise Failed("The link of this show was revoked, so it was not published.")
+
+
+def _jingle(run: Run, label: str | None) -> tuple[audio.Source | None, float]:
+    if label is None:
+        return None, 0
+    try:
+        found = audio.jingle(run.settings.jingles_dir, label)
+        if found:
+            return found, audio.measure(found, 3600)
+    except (audio.AudioError, Rejected) as problem:
+        raise Failed("The selected jingle cannot be used.", f"The jingle cannot be used: {problem}") from None
+    raise Failed("The selected jingle no longer exists. Please send the show again with another one.")
+
+
+def _measured(run: Run, job: dict) -> str:
+    """Makes the version for Mixcloud. An MP3 without changes is sent as it is."""
+    if not job["attempts"]:
+        _check_stop(run, job)
+    record, settings, found = job["record"], run.settings, job["audio"]
+    run.change(record, "processing", rate_limited=False)
+    run.write_status(record)
+    source = audio.Source(_audio(run, job), found["container"])
+    intro, intro_length = _jingle(run, record["edit"]["jingle_start"])
+    outro, outro_length = _jingle(run, record["edit"]["jingle_end"])
+    if found["container"] == "mp3" and not (intro or outro) and found["start"] is None and found["end"] is None:
+        path, length = source.path, found["length"]
+    else:
+        path = run.store.work / f"{job['id']}.mixcloud.{audio.ending(settings.mixcloud_format)}"
+        try:
+            audio.render(source, found["start"], found["end"], intro, outro, audio.Output(path, settings.mixcloud_format))
+            length = audio.length_of(path)
+        except audio.AudioError as problem:
+            raise Failed("The show could not be processed.", f"Rendering failed: {problem}") from None
+        expected = found["kept"] + intro_length + outro_length
+        if abs(length - expected) > 1:
+            raise Failed("The show could not be processed.", f"The rendered file has {length:.1f} instead of {expected:.1f} seconds.")
+        if path.stat().st_size > settings.max_file_gb * GB:
+            raise Failed("The show is too large for Mixcloud.")
+    job["send"] = {"path": str(path), "length": length, "intro": intro_length}
+    return "ready"
+
+
+def _cut(job: dict) -> dict:
+    """What was cut off, and the length of the jingle at the start."""
+    return {"start": job["audio"]["start"], "end": job["audio"]["end"], "length": job["audio"]["length"], "intro": job["send"]["intro"]}
+
+
+def shifted_tracks(listed: list[dict], cut: dict) -> list[dict]:
+    """The tracklist in the times of the published version.
+
+    The track that is playing where the cut starts begins with the show. Tracks that ended before the cut
+    or start after it are left out.
+    """
+    intro, start, end = cut["intro"], cut["start"] or 0, cut["length"] if cut["end"] is None else cut["end"]
+    playing = max((track["start"] for track in listed if track["start"] is not None and track["start"] <= start), default=None)
+    tracks = []
+    for track in listed:
+        if track["start"] is None:
+            tracks.append(track)
+        elif start <= track["start"] < end:
+            tracks.append({**track, "start": int(track["start"] - start + intro)})
+        elif track["start"] == playing:
+            tracks.append({**track, "start": int(intro)})
+    return tracks
+
+
+def _ready(run: Run, job: dict) -> str | None:
+    record = job["record"]
+    if job["attempts"] and _look(run, job):
+        return "verified"
+    _check_stop(run, job)
+    until = run.store.limited_until()
+    if until and run.now() < until:
+        hold(run, job)
+        return None
+    run.change(record, "processing", rate_limited=False)
+    run.write_status(record)
+
+    def before() -> None:
+        _check_stop(run, job)
+        job["attempts"].append(text_of(run.now()))
+        job.update(step="sending", unclear=None, key=None)
+        run.store.save(run.store.work, job)
+
+    details = record["details"]
+    fields = form_fields(record["name"], details["description"], details["tags"], shifted_tracks(details["tracklist"], _cut(job)))
+    cover = run.store.work / job["id"] / record["cover"] if record["cover"] else None
+    try:
+        job["key"] = run.mixcloud.upload(fields, Path(job["send"]["path"]), cover, before)
+    except RateLimited as limit:
+        run.store.limit(limit.until)
+        job["attempts"].pop()
+        job["step"] = "ready"
+        hold(run, job)
+        return None
+    except Refused as problem:
+        job["attempts"].pop()
+        raise Failed(f"Mixcloud did not accept this show: {problem}") from None
+    except Unclear as problem:
+        log.warning("%s: the outcome is not clear: %s", job["id"], problem)
+        job["unclear"] = text_of(run.now())
+        return "sending"
+    job["unclear"] = text_of(run.now())
+    return "sent"
+
+
+def hold(run: Run, job: dict) -> None:
+    """Waits for the end of the rate limit."""
+    run.change(job["record"], "waiting", rate_limited=True)
+    run.store.save(run.store.work, job)
+    run.write_status(job["record"])
+
+
+def _look(run: Run, job: dict) -> bool:
+    """Looks for the show on Mixcloud: by its key if there is one, then by name, length and time."""
+    name, length = job["record"]["name"], job["send"]["length"]
+    known = {other["record"]["mixcloud_key"] for other in run.store.published()}
+    found = run.mixcloud.show(job["key"]) if job.get("key") else None
+    if found is None or not run.mixcloud.is_same(found, name, length):
+        found = run.mixcloud.find(name, length, time_of(job["attempts"][0]), known)
+    if found:
+        job["found"] = {"key": found["key"], "url": found["url"]}
+    return bool(found)
+
+
+def _verify(run: Run, job: dict) -> str | None:
+    """After an upload. The show is never sent again from here.
+
+    Mixcloud keeps only one of two uploads that follow each other within seconds, and lists a show some seconds after
+    it was sent. So a show that was sent less than SETTLE ago is looked for every few seconds before the run goes on.
+    """
+    if not job.get("unclear"):  # the run was interrupted
+        job["unclear"] = text_of(run.now())
+        run.store.save(run.store.work, job)
+    sent = time_of(job["unclear"])
+    while True:
+        is_fresh = run.now() < sent + SETTLE
+        is_late = sent + SEARCH <= run.now()
+        try:
+            if _look(run, job):
+                return "verified"
+        except Unavailable:
+            if is_late:
+                run.alert(f"search-{job['id']}", f"Mixcloud cannot be searched for \"{job['record']['name']}\" ({job['id']}). It may or may not be there.")
+            if not is_fresh:
+                raise
+        if not is_fresh:
+            break
+        run.pause(LOOK_EVERY)
+    if is_late:
+        raise Failed(
+            "It is not clear whether the show reached Mixcloud. The station has to look.",
+            "The show was sent, but it was not found on Mixcloud with this name and length within an hour. Please look there. "
+            "If it is not there, move the folder back to queue/ to send it again.", attention="check",
+        )
+    return None
+
+
+def _verified(run: Run, job: dict) -> None:
+    record = job["record"]
+    run.change(record, "published", places=["mixcloud"], url=job["found"]["url"], mixcloud_key=job["found"]["key"])
+    run.store.save(run.store.done, {
+        "id": job["id"], "record": record, "published": text_of(run.now()), "cut": _cut(job),
+    })
+    run.write_status(record)
+    clear_work(run, job)
+    log.info("%s: published", job["id"])
+
+
+def clear_work(run: Run, job: dict) -> None:
+    """Removes all files of a show or correction from work/, its own record last."""
+    files.remove_folder(run.store.work / job["id"])
+    _remove_rendered(run, job)
+    run.store.remove(run.store.work, job["id"])
+
+
+def _remove_rendered(run: Run, job: dict) -> None:
+    for name in os.listdir(run.store.work):
+        if name.startswith(f"{job['id']}.mixcloud."):
+            files.remove(run.store.work / name)
+
+
+def _failing(run: Run, job: dict) -> None:
+    upload, end, folder = job["id"], job["end"], run.store.work / job["id"]
+    record = job.get("record") or run.read_status(upload)
+    if record:
+        run.change(record, "failed", reason=end["reason"], notice=end["notice"], attention=end["attention"])
+        job["record"] = record
+    kept = {name: job[name] for name in ("id", "record", "attempts", "approved") if name in job}
+    run.store.save(run.store.failed, {**kept, "failed": text_of(run.now())})
+    if record:
+        run.write_status(record)
+    if not end["is_quiet"]:
+        name = f"\"{record['name']}\"" if record else "An upload"
+        run.alert(f"failed-{upload}", f"{name} was not published.\n{end['detail']}\nID: {upload}")
+    if end["keeps_files"] and files.is_folder(folder):
+        files.move(folder, run.store.failed / upload)
+    clear_work(run, job)
+
+
+def _withdrawing(run: Run, job: dict) -> None:
+    files.remove_folder(run.store.work / job["id"])
+    _remove_rendered(run, job)
+    run.change(job["record"], "withdrawn", places=[])
+    run.write_status(job["record"])
+    finish_withdrawal(run, job["id"])
+    clear_work(run, job)
+
+
+def finish_withdrawal(run: Run, upload: str) -> None:
+    """Removes the withdrawal, and the request for an approval that is not needed any more."""
+    for kind in ("withdrawal", "show"):
+        for request in run.requests():
+            if request["upload"] == upload and request["kind"] == kind:
+                run.finish_request(request["number"])
+
+
+STEPS = {
+    "taken": _taken, "accepted": _accepted, "approval": _approval, "measured": _measured, "ready": _ready, "sending": _verify,
+    "sent": _verify, "verified": _verified, "failing": _failing, "withdrawing": _withdrawing,
+}
+NOT_SENT = ("taken", "accepted", "approval", "measured", "ready")
+
+
+# Cleaning up
+
+def clean_failed(run: Run) -> None:
+    """Removes failed shows after 14 days."""
+    for upload in run.store.uploads(run.store.failed):
+        run.guard(upload, _clean_failed_one, run, upload)
+
+
+def _clean_failed_one(run: Run, upload: str) -> None:
+    job, folder = run.store.load(run.store.failed, upload), run.store.failed / upload
+    failed = time_of(job["failed"]).timestamp() if job else os.lstat(folder).st_mtime
+    if failed + KEEP_FAILED.total_seconds() < run.now().timestamp() and not (run.folder / "queue" / upload).exists():
+        files.remove_folder(folder)
+        run.store.remove(run.store.failed, upload)
+
+
+def clean_incoming(run: Run) -> None:
+    """Removes uploads that were not continued for 24 hours."""
+    for name in files.names(run.folder / "incoming"):
+        if ID.fullmatch(name):
+            run.guard(name, _clean_incoming_one, run, name)
+
+
+def _clean_incoming_one(run: Run, upload: str) -> None:
+    folder = run.folder / "incoming" / upload
+    paths = [folder, *([folder / name for name in os.listdir(folder)] if files.is_folder(folder) else [])]
+    changed = max(os.lstat(path).st_mtime for path in paths)
+    if changed + KEEP_UNFINISHED.total_seconds() >= run.now().timestamp():
+        return
+    files.remove_folder(folder)
+    if not run.store.knows(upload) and not files.is_folder(run.folder / "queue" / upload):
+        files.remove(run.folder / "status" / f"{upload}.json")

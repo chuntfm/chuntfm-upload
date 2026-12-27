@@ -1,0 +1,46 @@
+{
+  "note": "Test values only. Hexadecimal, texts in UTF-8.",
+  "vectors": [
+    {
+      "password": "correct horse battery staple",
+      "admin_key": "demo-admin-0123456789abcdef",
+      "salt": "4aa41be1c8ff4400bf2b104670ec8b1db8c055718916bf3c5576ffc30975815e",
+      "proof": "2f63fe85fb3d3a9ccee367b34d2d6683dcd269347f8188df62ce669a95cef74d",
+      "approval_secret": "c7192a25c9d1c1139a055ffc619704162edd08d084eb9efad1b652e13b66158e",
+      "request": {
+        "number": 43,
+        "kind": "deletion",
+        "name": "Fog Horn Hour @ ChuntFM 2026-12-10",
+        "mixcloud_key": "/chuntfm/fog-horn-hour-chuntfm-2026-12-10/",
+        "places": [
+          "mixcloud",
+          "archive"
+        ],
+        "length": null
+      },
+      "decision": "approve",
+      "time": 1798200000,
+      "canonical": "v1\n43\ndeletion\nFog Horn Hour @ ChuntFM 2026-12-10\n/chuntfm/fog-horn-hour-chuntfm-2026-12-10/\narchive,mixcloud\n\napprove\n1798200000",
+      "signature": "f2a0c843d06e01b1b80a9ddfe14db0b9438d19f00a15a4164556e329f0a0bfc2"
+    },
+    {
+      "password": "grüne Wölfe tanzen über Åre",
+      "admin_key": "demo-admin-Zz_9-8765432100",
+      "salt": "8b28aeab13507a0a446725af14943f2941f497126a4affe7e03b18e9450aaebb",
+      "proof": "e2fc52ed1545993c68626c8601e96cd86b0810ae9bb8c918188d7e8aec809fb8",
+      "approval_secret": "086cef9c63b5975044422286995c8cded411dea5618d57082fd7b38c2d294ba0",
+      "request": {
+        "number": 44,
+        "kind": "show",
+        "name": "Müde Töne w/ Åse @ ChuntFM 2026-12-24",
+        "mixcloud_key": null,
+        "places": null,
+        "length": 7122
+      },
+      "decision": "refuse",
+      "time": 1798203600,
+      "canonical": "v1\n44\nshow\nMüde Töne w/ Åse @ ChuntFM 2026-12-24\n\n\n7122\nrefuse\n1798203600",
+      "signature": "a68e424abb8da6c30f2bef1d3df37dee0e7a24e4a55bceece702b5ace15effb6"
+    }
+  ]
+}

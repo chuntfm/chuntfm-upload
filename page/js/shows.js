@@ -1,0 +1,450 @@
+// The list of shows on the left, the selected show in the middle, and corrections.
+import { $, announce, explain, fill, fillRows, plural, settings } from "./dom.js";
+import { clearErrors, showApiError, showErrors } from "./errors.js";
+import { copyFiles, detailErrors, fieldsFromDetails, fillDate, readDetails, readFields, writeFields } from "./form.js";
+import { cleanShow } from "./naming.js";
+import { isLeaving, panelFits, removalText, renderRemoval } from "./remove.js";
+import { app, clientFor, saveDraft } from "./state.js";
+import * as store from "./store.js";
+import { go, rescueFocus, resettle, select, setTitle } from "./views.js";
+
+const POLL_MS = 60_000;
+const STATES = {
+  uploading: { word: "Not finished", look: "active" },
+  approval: { word: "Waiting for approval", look: "active" },
+  waiting: { word: "Waiting", look: "active" },
+  processing: { word: "Processing", look: "active" },
+  failed: { word: "Not published", look: "failed" },
+  requested: { word: "Deletion requested", look: "active" },
+  deleting: { word: "Deleting", look: "active" },
+  deleted: { word: "Deleted", look: "gone" },
+  withdrawn: { word: "Withdrawn", look: "gone" }
+};
+const UNKNOWN = { word: "Not known yet", look: "active" };
+
+// The label and the controls of a show. They follow from its state and from the places where it still is.
+// open and edit say whether these buttons are offered, remove lists the places that can be chosen for deletion.
+export function describeShow({ state, places, removal }) {
+  const none = { open: false, edit: false, remove: [] };
+  const managed = app.config.manages_archive;
+  const left = places ?? ["mixcloud", "archive"];
+  const onMixcloud = left.includes("mixcloud");
+  if (state === "published") {
+    const remove = left.filter((place) => place === "mixcloud" || managed);
+    if (!onMixcloud) return { ...none, word: "Not on Mixcloud", look: "gone", remove };
+    const isComplete = !managed || left.includes("archive");
+    return { word: isComplete ? "Published" : "On Mixcloud, not in the restream", look: "done", open: true, edit: true, remove };
+  }
+  const isWithdrawal = state === "deleting" && ["approval", "waiting", "processing"].includes(removal?.from);
+  if (isWithdrawal) return { ...none, word: "Withdrawing", look: "active" };
+  return { ...none, ...(STATES[state] ?? UNKNOWN), open: state === "requested" && onMixcloud };
+}
+const isOpen = (name) => !["published", "failed", "deleted", "withdrawn"].includes(name);
+
+const details = new Map(); // details of the shows as the server gave them
+const part = (selector) => document.querySelector(`#show-view ${selector}`);
+
+// ---------- List ----------
+
+// Splits "<show> @ <station> <date>" into the show and the date.
+function splitName(name) {
+  const match = /^(.*) @ .*? ?(\d{4}-\d\d-\d\d)$/.exec(name ?? "");
+  return match ? { show: match[1], date: match[2] } : { show: name || "Show", date: "" };
+}
+
+function describeEntry(id) {
+  if (id === "draft") {
+    return {
+      show: cleanShow(app.draft.show ?? "", app.config.station) || "New upload",
+      date: app.draft.date ?? "",
+      ...(app.uploading ? { word: `Uploading, ${app.percent} percent`, look: "active" } : { word: "Draft", look: "draft" })
+    };
+  }
+  const entry = store.getUpload(id);
+  return { ...splitName(entry.name), ...describeShow(entry) };
+}
+
+export function entryText(id) {
+  const { show, date, word } = describeEntry(id);
+  return `Selected: ${show}${date && `, ${date}`}. Status: ${word}`;
+}
+
+function fillState(element, { word, look }) {
+  element.classList.remove("active", "done", "failed", "draft", "gone");
+  element.classList.add(look);
+  element.classList.toggle("long", word.length > 24);
+  element.querySelector(".word").textContent = word;
+}
+
+const listItem = (id) => $("uploads-list").querySelector(`li[data-id="${id}"]`);
+
+function createItem(id) {
+  const item = document.createElement("li");
+  const button = document.createElement("button");
+  const add = (className, parent = button) => {
+    const element = document.createElement("span");
+    element.className = className;
+    parent.append(element);
+    return element;
+  };
+  item.dataset.id = id;
+  button.type = "button";
+  button.className = "entry";
+  add("name");
+  button.append(" ");
+  add("when");
+  button.append(" ");
+  const state = add("state");
+  add("sr-only", state).textContent = "Status: ";
+  add("word", state);
+  button.addEventListener("click", () => select(item.dataset.id));
+  item.append(button);
+  return item;
+}
+
+export function renderList() {
+  const list = $("uploads-list");
+  const uploads = store.getUploads();
+  const ids = [...(app.draft.open ? ["draft"] : []), ...uploads.map(({ id }) => id)];
+  for (const item of [...list.children]) if (!ids.includes(item.dataset.id)) item.remove();
+  ids.forEach((id, index) => {
+    const item = listItem(id) ?? createItem(id);
+    if (list.children[index] !== item) list.insertBefore(item, list.children[index] ?? null);
+    const entry = describeEntry(id);
+    item.querySelector(".name").textContent = entry.show;
+    fill(item.querySelector(".when"), entry.date);
+    fillState(item.querySelector(".state"), entry);
+    if (app.place?.selected === id) item.firstChild.setAttribute("aria-current", "true");
+    else item.firstChild.removeAttribute("aria-current");
+  });
+  $("new-upload").hidden = app.draft.open;
+  $("uploads-empty").hidden = uploads.length > 0;
+}
+
+// The entry of the draft becomes the entry of the uploaded show and keeps the focus.
+export function turnDraftInto(id) {
+  const item = listItem("draft");
+  if (item) item.dataset.id = id;
+}
+
+$("new-upload").addEventListener("click", () => {
+  app.draft.open = true;
+  saveDraft();
+  select("draft");
+});
+
+// ---------- Selected show ----------
+
+const NOTE = "Processing can take about an hour. You can close this page. Keep your recording until the show is published.";
+const APPROVAL = "The station has to approve this show before it is published.";
+export const noteOf = (state) => (state === "approval" ? `${APPROVAL} You can close this page. Keep your recording until then.` : NOTE);
+
+// The way of a show: done, now, next. A published show has passed all steps. The approval is only shown while it is needed.
+function renderSteps(list, state) {
+  const now = { uploading: 0, published: 3 }[state] ?? 1;
+  const current = state === "failed" ? "Not published" : "Now";
+  list.querySelector(".step-approval").hidden = state !== "approval";
+  [...list.children].filter((item) => !item.hidden).forEach((item, index) => {
+    item.classList.toggle("past", index < now);
+    if (index === now) item.setAttribute("aria-current", "step");
+    else item.removeAttribute("aria-current");
+    item.querySelector(".step-state").textContent = index < now ? "Done" : index === now ? current : "Next";
+  });
+}
+
+// The steps and the note in the progress box, during and after the upload.
+function renderProgress() {
+  const { selected, view } = app.place;
+  const state = view === "done" ? store.getUpload(selected).state : "uploading";
+  renderSteps(document.querySelector("#progress-box .steps"), state);
+  $("done-note").textContent = {
+    published: "Your show is published. Select it in the list to open it.",
+    failed: "Your show was not published. Select it in the list to see the reason."
+  }[state] ?? noteOf(state);
+}
+
+const withReason = (text, reason) => (reason ? `${text} Reason: ${reason}` : text);
+
+// Explains the state of a show, or what happened to it last. Empty if there is nothing to say.
+function explainShow(entry) {
+  const { state, notice, reason } = entry;
+  const cause = reason ? `: ${reason.trim().replace(/\.$/, "")}` : "";
+  const inRestream = state === "published" && app.config.manages_archive ? " It is in the station's restream." : "";
+  if (isLeaving(state)) return removalText(entry);
+  switch (notice) {
+    case "deletion_refused": return withReason("The station did not approve the deletion.", reason);
+    case "deletion_failed": return withReason("The deletion did not work.", reason);
+    case "withdrawn_too_late": return "The show was already published when you withdrew it.";
+    case "mixcloud_refused": return `Mixcloud did not accept this show${cause}.${inRestream}`;
+    case "approval_refused": return withReason("The station did not approve this show.", reason);
+    case "gone": return "This show is no longer on Mixcloud.";
+    default:
+      if (state === "failed") return `Reason: ${reason ?? "not known"} Write to ${settings.contact} if you need help.`;
+      return removalText(entry);
+  }
+}
+
+// Says what became of the changes that were sent.
+function explainCorrection({ state, reason, notice }) {
+  if (state === "published") return "Your changes were published.";
+  if (state !== "failed") return "Changes sent. You can edit again when they are published. This can take about an hour.";
+  if (notice === "gone") return "Your changes were not published. This show is no longer on Mixcloud.";
+  return `Your changes were not published. Reason: ${reason ?? "not known"}`;
+}
+
+export function renderShow() {
+  const { selected, view } = app.place;
+  if (["progress", "done"].includes(view)) renderProgress();
+  if (view !== "show") return;
+  const entry = store.getUpload(selected);
+  const { state, job } = entry;
+  const name = entry.name || "Show";
+  if ($("show-title").textContent !== name) {
+    const { show } = splitName(name);
+    const rest = document.createElement("span");
+    rest.className = "when";
+    rest.textContent = name.slice(show.length + 1);
+    $("show-title").replaceChildren(show, ...(rest.textContent ? [" ", rest] : []));
+  }
+  const look = describeShow(entry);
+  fillState($("show-state"), look);
+  const isCorrecting = Boolean(job) && isOpen(job.state);
+  fill(part(".reason"), explainShow(entry));
+  const isWaiting = ["approval", "waiting", "processing"].includes(state);
+  part(".wait").hidden = !isWaiting;
+  part(".note").hidden = !isWaiting;
+  part(".note").textContent = noteOf(state);
+  renderSteps(part(".steps"), state);
+  fill(part(".job"), job && state === "published" ? explainCorrection(job) : "");
+  const url = look.open && /^https?:\/\//.test(entry.url ?? "") ? entry.url : null;
+  part(".show-link").hidden = !url;
+  if (url) part(".show-link").href = url;
+  part(".edit").hidden = !look.edit || isCorrecting || !app.config.allow_edits;
+  part(".refresh").hidden = !(isOpen(state) || (state === "published" && isCorrecting));
+  const isFinal = ["failed", "deleting", "deleted", "withdrawn"].includes(state) || (state === "published" && !look.edit);
+  part(".edit-link").hidden = isFinal || !app.config.allow_edits;
+  part(".buttons").hidden = [...part(".buttons").children].every((element) => element.hidden);
+  const hasDetails = ["published", "requested"].includes(state);
+  const shown = hasDetails && details.get(selected);
+  $("show-details").hidden = !shown;
+  if (shown) {
+    fillRows($("show-details"), [
+      ["Date on air", shown.date],
+      ["Description", shown.description || "None"],
+      ["Tags", (shown.tags ?? []).join(", ") || "None"],
+      ["Tracklist", shown.tracklist?.length ? plural(shown.tracklist.length, "track") : "None"]
+    ]);
+  } else if (hasDetails) refresh(selected);
+}
+
+const isShown = (id) => app.place?.selected === id && app.place.view === "show";
+
+function sayShow(id, text) {
+  if (isShown(id)) fill(part(".message"), text);
+  announce(text);
+}
+
+// Stores the answer of the server. A published show that is in no place any more is a deleted one.
+function saveAnswer(id, answer, job) {
+  const { name, url, reason, places, notice } = answer;
+  const state = answer.state === "published" && places?.length === 0 ? "deleted" : answer.state;
+  store.saveUpload(id, { state, name: name ?? store.getUpload(id).name, url, reason, places, notice, job });
+  details.set(id, answer.details ?? {});
+}
+
+const lowerFirst = (text) => text.charAt(0).toLowerCase() + text.slice(1);
+
+// Shows a change of the selected show. A panel that no longer fits closes. Returns the text that says so.
+function updateShown(id) {
+  renderList();
+  if (app.place?.selected !== id) return "";
+  if (app.place.panel === "step-delete" && !panelFits(id)) {
+    go({ ...app.place, panel: null }, { replace: true });
+    const text = `The status has changed to "${describeShow(store.getUpload(id)).word}". The panel was closed and nothing was removed.`;
+    fill(part(".message"), text);
+    return text;
+  }
+  const focused = document.activeElement;
+  renderShow();
+  renderRemoval();
+  rescueFocus(focused);
+  setTitle();
+  return "";
+}
+
+const refreshing = new Map();
+export function refresh(id, byHand = false) {
+  if (refreshing.has(id) && !byHand) return refreshing.get(id);
+  const request = askStatus(id, byHand).finally(() => refreshing.delete(id));
+  refreshing.set(id, request);
+  return request;
+}
+
+async function askStatus(id, byHand) {
+  const entry = store.getUpload(id);
+  try {
+    const answer = await clientFor(entry).status(id);
+    // The show may have been deleted or its entry removed while the answer was on its way.
+    const current = store.getUpload(id);
+    if (!current || (isLeaving(current.state) && !isLeaving(entry.state))) return;
+    // An upload that was cancelled and never completed expires by itself.
+    if (current.cancelled && answer.state === "uploading") return forgetCancelled(id);
+    // The same for a correction that was sent in the meantime.
+    const job = current.job?.id === entry.job?.id ? answer.correction ?? undefined : current.job;
+    saveAnswer(id, answer, job);
+    const saved = store.getUpload(id);
+    const { word } = describeShow(saved);
+    const changed = word !== describeShow(entry).word || (saved.notice ?? null) !== (entry.notice ?? null) || job?.state !== entry.job?.state;
+    if (changed && isShown(id)) fill(part(".message"), "");
+    const closed = updateShown(id);
+    const correction = job && saved.state === "published" ? ` ${explainCorrection(job)}` : "";
+    const text = explainShow(saved);
+    if (closed) announce(`${closed}${text && ` ${text}`}`);
+    else if (byHand && !changed) sayShow(id, `Status checked. Still ${lowerFirst(word)}.${correction}`);
+    else if (byHand) {
+      sayShow(id, `Status checked. ${word}.`);
+      announce(`Status checked. ${word}.${text && ` ${text}`}${correction}`);
+    } else if (changed) announce(`${saved.name ?? "Show"}: ${word}.${text && ` ${text}`}${correction}`);
+  } catch (error) {
+    if (store.getUpload(id)?.cancelled && error.code === "not_found") return forgetCancelled(id);
+    if (byHand) sayShow(id, `The status could not be checked. ${explain(error)}`);
+  }
+}
+
+function forgetCancelled(id) {
+  store.removeUpload(id);
+  resettle();
+}
+
+export function refreshOpen() {
+  for (const { id, state, job } of store.getUploads()) {
+    if (isOpen(state) || (job && isOpen(job.state))) refresh(id);
+  }
+}
+setInterval(() => { if (app.client) refreshOpen(); }, POLL_MS);
+
+async function copyLink(id, message) {
+  const link = `${location.origin}${location.pathname}#${store.getUpload(id).key ?? app.key}/${id}`;
+  let text = "Edit link copied. Save it in a private place.";
+  try {
+    await navigator.clipboard.writeText(link);
+  } catch {
+    text = `The link could not be copied by itself. Select and copy it: ${link}`;
+  }
+  if (app.place.selected === id) fill(message, text);
+  announce(text);
+}
+
+part(".edit").addEventListener("click", () => openCorrection(app.place.selected));
+part(".refresh").addEventListener("click", () => refresh(app.place.selected, true));
+part(".copy-link").addEventListener("click", () => copyLink(app.place.selected, part(".message")));
+$("done-copy").addEventListener("click", () => copyLink(app.place.selected, $("done-message")));
+
+// ---------- Corrections ----------
+
+// Corrections that were opened, with the entered values and the new cover.
+export const corrections = new Map();
+let draftCover = null;
+
+// Gives the form fields to a correction, or back to the draft with null.
+export function useFields(id) {
+  if ((app.correction?.id ?? null) === id) return;
+  clearErrors();
+  if (app.correction) Object.assign(app.correction, { values: readFields(), cover: copyFiles("cover") });
+  else draftCover = copyFiles("cover");
+  app.correction = id ? corrections.get(id) : null;
+  writeFields(app.correction?.values ?? app.draft);
+  $("cover").files = app.correction ? app.correction.cover : draftCover;
+  fillDate(false);
+  if (app.correction) $("correction-text").textContent = app.correction.text;
+}
+
+let opening = false;
+export async function openCorrection(id) {
+  if (opening) return;
+  opening = true;
+  try {
+    await app.opening;
+    if (app.uploading) {
+      return showErrors([{ text: "An upload is running. You can edit a show when it is finished." }]);
+    }
+    const source = clientFor(store.getUpload(id));
+    const status = await source.status(id);
+    saveAnswer(id, status, status.correction ?? undefined);
+    if (app.place.selected !== id || app.uploading) return renderList();
+    const { edit, word } = describeShow(store.getUpload(id));
+    const isWaiting = Boolean(status.correction) && isOpen(status.correction.state);
+    if (!edit || isWaiting || !app.config.allow_edits) {
+      updateShown(id);
+      let text = `This show can only be edited while it is on Mixcloud. Status: ${word}.`;
+      if (isWaiting) text = explain({ code: "correction_waiting" });
+      else if (edit) text = `Editing is switched off at the moment. Write to ${settings.contact} instead.`;
+      return showErrors([{ text }]);
+    }
+    const kept = corrections.get(id);
+    const values = kept?.values ?? app.draft.corrections[id];
+    corrections.set(id, {
+      cover: new DataTransfer().files,
+      ...kept,
+      id,
+      source,
+      values: values ?? fieldsFromDetails(status.details),
+      text: `${status.name}${values ? ". Your unsent changes were restored." : ""}`
+    });
+    go({ selected: id, view: "correction" });
+  } catch (error) {
+    if (app.place.selected === id) showApiError(error);
+  } finally {
+    opening = false;
+  }
+}
+
+// Forgets a correction and shows the show again.
+function closeCorrection(id) {
+  const wasOpen = app.correction?.id === id;
+  if (wasOpen) go({ selected: id, view: "show" }, { replace: true });
+  corrections.delete(id);
+  delete app.draft.corrections[id];
+  saveDraft();
+  if (wasOpen) clearErrors();
+}
+
+let sending = false;
+$("send-correction").addEventListener("click", async () => {
+  if (sending) return;
+  const errors = detailErrors();
+  if (errors.length) return showErrors(errors);
+  sending = true;
+  clearErrors();
+  announce("Sending the changes");
+  const { correction } = app;
+  const { id, source } = correction;
+  const cover = $("cover").files[0];
+  const body = { ...readDetails(), new_cover: Boolean(cover) };
+  try {
+    // A second try after an error uses the job that was already created.
+    const content = JSON.stringify(body);
+    if (correction.content !== content) {
+      correction.job = (await source.edit(id, body)).id;
+      correction.content = content;
+    }
+    const { job } = correction;
+    if (cover) await source.putCover(job, cover);
+    const { state } = await source.finish(job);
+    store.saveUpload(id, { job: { id: job, state } });
+    closeCorrection(id);
+    announce(explainCorrection({ state }));
+  } catch (error) {
+    if (app.correction === correction) showApiError(error);
+    else announce(`The changes were not sent. ${explain(error)}`);
+    if (["gone", "correction_waiting"].includes(error.code)) refresh(id);
+  } finally {
+    sending = false;
+  }
+});
+
+$("cancel-correction").addEventListener("click", () => {
+  if (sending) return;
+  closeCorrection(app.correction.id);
+  announce("Canceled. Nothing was changed.");
+});

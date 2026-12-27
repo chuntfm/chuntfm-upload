@@ -1,0 +1,12 @@
+tasks/
+.claude-tmp/
+config.env
+keys.txt
+.DS_Store
+__pycache__/
+.venv/
+node_modules/
+tests/results/
+tests/fixtures/*.wav
+.claude/
+CLAUDE.md

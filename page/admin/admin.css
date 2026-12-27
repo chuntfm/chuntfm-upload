@@ -1,0 +1,82 @@
+/* The admin page. Everything else comes from css/style.css of the upload page. */
+.where { margin-left: var(--s2); color: var(--quiet); font-weight: 400; }
+#lock { flex: none; margin-left: auto; }
+#lock-note { display: flex; flex: 0 0 100%; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 var(--s4); order: 2; margin: 0 0 var(--s2); }
+header { flex-wrap: wrap; row-gap: 0; }
+@media (max-width: 47.99rem) {
+  #demo-note { order: 2; }
+  h1 { padding-block: 0.625rem; }
+}
+
+.rows, .shows, #problems { list-style: none; }
+.rows li, .shows li, #problems li { max-width: none; }
+
+/* Before the login */
+.gate { margin: var(--s5) var(--edge); }
+.gate input:not([type='checkbox']) { max-width: 28rem; }
+.gate > :is(button, .buttons) { margin-top: var(--s4); }
+.gate > .buttons { gap: 0 var(--s4); }
+
+[data-view='nokey'] .title-bar { padding-block: calc(var(--s2) - 1px); min-height: var(--band); }
+
+/* Sections */
+[data-pane='detail'] #sections { display: none; }
+#detail > section > .empty, #message { margin: var(--s5) var(--edge) 0; }
+.group { margin-top: var(--s5); }
+.group > h3 { margin: 0 var(--edge) var(--s1); color: var(--quiet); font-size: 0.8125rem; }
+.group > :is(dl, .notice) { margin-inline: var(--edge); }
+#detail > section { padding-bottom: var(--s6); }
+#detail .rows li + li .entry { box-shadow: inset 0 1px 0 var(--seam); }
+#detail .entry[aria-expanded='true'] { background: var(--selected); }
+#detail .entry[aria-expanded='true'] .name { font-weight: 600; }
+.shows li { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s3); padding: var(--s3) var(--edge); }
+.shows li + li { border-top: 1px solid var(--seam); }
+.shows li > :is(.hint, .reason) { flex: 0 0 100%; }
+#system-details > div { grid-template-columns: 11rem minmax(0, 1fr); }
+
+/* Hosts: a table if there is room, otherwise one block for each host */
+#section-hosts { container-type: inline-size; }
+#hosts-table { width: 100%; border-collapse: collapse; }
+#hosts-table th { text-align: left; }
+#hosts-table .quiet { font-weight: 600; }
+#hosts-table .selected { background: var(--selected); }
+@container (max-width: 47.99rem) {
+  #hosts-table, #hosts-table :is(tbody, tr, th, td) { display: block; }
+  #hosts-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  #hosts-table tbody tr { padding: var(--s2) var(--edge); border-bottom: 1px solid var(--seam); }
+  #hosts-table td { display: grid; grid-template-columns: var(--names) minmax(0, 1fr); gap: 0 var(--s4); }
+  .cell-name { color: var(--quiet); }
+}
+@container (min-width: 42rem) and (max-width: 47.99rem) {
+  #hosts-table tbody tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 var(--s4); }
+  #hosts-table tbody th { grid-column: 1 / -1; }
+}
+@container (min-width: 48rem) {
+  #hosts-table :is(th, td) { padding: 0 var(--s4) 0 0; vertical-align: middle; }
+  #hosts-table :is(th, td):first-child { padding-left: var(--edge); }
+  #hosts-table thead th { height: 3rem; color: var(--quiet); font-weight: 400; }
+  #hosts-table tbody tr { border-top: 1px solid var(--seam); }
+  #hosts-table :is(th, td):nth-child(5) { text-align: right; }
+  .cell-name { display: none; }
+}
+
+/* Panels */
+.side-body > :is(.buttons, .notice, .error, dl, #save-host, #add-host) { margin-top: var(--s4); }
+#panel-host .side-body > dl:first-of-type, #link-box { margin-top: 0; }
+#host-message { margin-block: var(--s4); }
+#host-message:has(+ dl) { margin-top: 0; }
+#host-buttons { margin-top: var(--s2); }
+#host-buttons.buttons { gap: var(--s1) var(--s2); }
+#link-text { user-select: all; margin: var(--s1) 0 var(--s2); font-weight: 600; }
+
+@media (min-width: 48rem) and (min-height: 30rem) {
+  #sections { display: flex !important; flex-direction: column; grid-column: 1; grid-row: 2 / 4; min-height: 0; }
+  #sections[hidden] { display: none !important; }
+  #detail .title-bar { flex-wrap: nowrap; }
+}
+@media (max-width: 47.99rem), (max-height: 29.99rem) {
+  .title-bar > .buttons { flex: 0 1 auto; margin-left: auto; }
+}
+@media (forced-colors: active) {
+  #detail .entry[aria-expanded='true'], #hosts-table .selected { outline: 2px solid Highlight; outline-offset: -2px; }
+}

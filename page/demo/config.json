@@ -1,0 +1,13 @@
+{
+  "station": "ChuntFM",
+  "host": "Pola",
+  "max_file_bytes": 4000000000,
+  "max_hours": 8,
+  "max_name_chars": 100,
+  "part_bytes": 1000000,
+  "formats": ["mp3", "wav", "aiff", "flac", "m4a", "ogg"],
+  "jingles": ["Station ID short", "Station ID long"],
+  "allow_edits": true,
+  "min_seconds": 30,
+  "manages_archive": true
+}

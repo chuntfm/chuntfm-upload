@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob:; media-src 'self' blob:; connect-src 'self' https://api.chunt.org; base-uri 'none'; form-action 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="no-referrer">
+  <title>ChuntFM station</title>
+  <link rel="icon" href="../icon.svg">
+  <link rel="stylesheet" href="../css/style.css">
+  <link rel="stylesheet" href="admin.css">
+  <script src="../config.js"></script>
+  <script type="module" src="js/app.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#detail">Skip to the content</a>
+
+  <div id="app">
+  <header>
+    <h1>ChuntFM uploads <span class="where">Station</span></h1>
+    <p id="demo-note" hidden>This is a demo. Nothing is sent or deleted. Password: correct horse battery staple</p>
+    <button type="button" id="lock" hidden>Lock</button>
+    <div id="lock-note" class="notice" hidden>
+      <p id="lock-note-text"></p>
+      <button type="button" id="stay">Stay logged in</button>
+    </div>
+  </header>
+
+  <main id="main">
+  <p id="live" class="sr-only" role="status"></p>
+
+  <nav id="sections" aria-labelledby="sections-title" hidden>
+    <div class="bar-head"><h2 id="sections-title" tabindex="-1">Overview</h2></div>
+    <div class="bar" role="region" aria-label="Sections" tabindex="0">
+      <ul class="rows">
+        <li><button type="button" class="entry" id="go-requests"><span class="name">Requests</span> <span class="when"></span></button></li>
+        <li><button type="button" class="entry" id="go-shows"><span class="name">Shows</span> <span class="when"></span></button></li>
+        <li><button type="button" class="entry" id="go-hosts"><span class="name">Hosts</span> <span class="when"></span></button></li>
+      </ul>
+    </div>
+  </nav>
+
+  <div id="detail" role="region" aria-label="Content" tabindex="0">
+    <button type="button" id="go-back" class="back quiet" hidden>Back to the overview</button>
+    <noscript><p class="notice">This page needs JavaScript. Please switch it on in your browser.</p></noscript>
+    <p id="loading">Loading the page.</p>
+    <p id="message" class="message" hidden></p>
+
+    <!-- Before the login -->
+    <section id="view-nokey" aria-labelledby="nokey-title" hidden>
+      <div class="title-bar"><h2 id="nokey-title" tabindex="-1">Open your admin link</h2></div>
+      <form id="nokey-form" class="gate" novalidate>
+        <p>This page is for the station. You need an admin link and a password.</p>
+        <div class="field">
+          <label for="admin-link">Your admin link</label>
+          <p class="hint" id="admin-link-hint">Paste the whole link.</p>
+          <p class="error" id="admin-link-error" hidden></p>
+          <input type="text" id="admin-link" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="admin-link-hint admin-link-error">
+        </div>
+        <button type="submit" class="primary">Open</button>
+      </form>
+    </section>
+
+    <section id="view-login" aria-labelledby="login-title" hidden>
+      <div class="title-bar"><h2 id="login-title" tabindex="-1">Station login</h2></div>
+      <form id="login-form" class="gate" novalidate>
+        <p id="lock-reason"></p>
+        <input type="text" autocomplete="username" value="ChuntFM station" readonly hidden> <!-- for password managers -->
+        <div class="field">
+          <label for="password">Password</label>
+          <p class="hint" id="password-hint">At least 16 characters. The page locks after 30 minutes without activity.</p>
+          <p class="error" id="password-error" hidden></p>
+          <input type="password" id="password" autocomplete="current-password" autocapitalize="none" spellcheck="false" aria-describedby="lock-reason password-hint password-error">
+        </div>
+        <div class="check">
+          <input type="checkbox" id="show-password">
+          <label for="show-password">Show password</label>
+        </div>
+        <div class="buttons">
+          <button type="submit" id="login" class="primary">Log in</button>
+          <button type="button" id="other-link" class="quiet">Use another admin link</button>
+        </div>
+      </form>
+    </section>
+
+    <!-- Sections -->
+    <section id="section-requests" aria-labelledby="requests-title" hidden>
+      <div class="title-bar">
+        <h2 id="requests-title" tabindex="-1">Requests</h2>
+        <div class="buttons"><button type="button" class="refresh">Refresh</button></div>
+      </div>
+      <p id="requests-empty" class="empty" hidden></p>
+      <div id="deletion-requests" class="group" hidden>
+        <h3>Deletions</h3>
+        <ul id="deletion-list" class="rows"></ul>
+      </div>
+      <div id="show-requests" class="group" hidden>
+        <h3>Shows that need approval</h3>
+        <ul id="show-list" class="rows"></ul>
+      </div>
+    </section>
+
+    <section id="section-shows" aria-labelledby="shows-title" hidden>
+      <div class="title-bar">
+        <h2 id="shows-title" tabindex="-1">Shows</h2>
+        <div class="buttons"><button type="button" class="refresh">Refresh</button></div>
+      </div>
+      <p id="shows-empty" class="empty" hidden></p>
+      <div id="attention-shows" class="group" hidden>
+        <h3>Need attention</h3>
+        <ul id="attention-list" class="shows"></ul>
+      </div>
+      <div id="progress-shows" class="group" hidden>
+        <h3>In progress</h3>
+        <ul id="progress-list" class="shows"></ul>
+      </div>
+      <div id="system" class="group" hidden>
+        <h3>System</h3>
+        <ul id="problems" class="notice" hidden></ul>
+        <dl id="system-details"></dl>
+      </div>
+    </section>
+
+    <section id="section-hosts" aria-labelledby="hosts-title" hidden>
+      <div class="title-bar">
+        <h2 id="hosts-title" tabindex="-1">Hosts</h2>
+        <div class="buttons">
+          <button type="button" class="refresh">Refresh</button>
+          <button type="button" id="open-add" class="primary" aria-expanded="false" aria-controls="panel-add">Add a host</button>
+        </div>
+      </div>
+      <p id="hosts-empty" class="empty" hidden></p>
+      <table id="hosts-table" role="table" aria-labelledby="hosts-title" hidden>
+        <thead role="rowgroup">
+          <tr role="row">
+            <th role="columnheader" scope="col">Name</th>
+            <th role="columnheader" scope="col">Mail address</th>
+            <th role="columnheader" scope="col">Link created</th>
+            <th role="columnheader" scope="col">Last upload</th>
+            <th role="columnheader" scope="col">Uploads</th>
+            <th role="columnheader" scope="col">Needs approval</th>
+          </tr>
+        </thead>
+        <tbody id="hosts-rows" role="rowgroup"></tbody>
+      </table>
+    </section>
+  </div>
+
+  <!-- Right panels, one at a time. On phones and small windows they take the place of the content. -->
+  <section id="panel-request" class="side" aria-labelledby="request-title" hidden>
+    <div class="side-head">
+      <h2 id="request-title" tabindex="-1">Request</h2>
+      <button type="button" class="close quiet">Close<span class="sr-only"> without deciding</span></button>
+    </div>
+    <div class="side-body" role="region" aria-label="Request" tabindex="0">
+      <p id="request-name" class="strong"></p>
+      <dl id="request-details"></dl>
+      <div class="field">
+        <label for="reason">Reason for the host (optional)</label>
+        <p class="hint" id="reason-hint">The host sees it if you refuse.</p>
+        <p class="error" id="reason-error" hidden></p>
+        <textarea id="reason" rows="2" aria-describedby="reason-hint reason-error"></textarea>
+      </div>
+      <p id="request-error" class="error" hidden></p>
+      <div id="request-buttons" class="buttons">
+        <button type="button" id="refuse">Refuse</button>
+        <button type="button" id="approve">Approve</button>
+      </div>
+      <div id="request-question" class="notice" role="group" aria-labelledby="request-question-text" hidden>
+        <p id="request-question-text"></p>
+        <div class="buttons">
+          <button type="button" id="request-question-no" class="quiet">Cancel</button>
+          <button type="button" id="request-question-yes" class="destructive"></button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="panel-host" class="side" aria-labelledby="host-title" hidden>
+    <div class="side-head">
+      <h2 id="host-title" tabindex="-1">Host</h2>
+      <button type="button" class="close quiet">Close<span class="sr-only"> host</span></button>
+    </div>
+    <div class="side-body" role="region" aria-label="Host" tabindex="0">
+      <p id="host-message" hidden></p>
+      <dl id="host-details"></dl>
+      <div class="field">
+        <label for="host-mail">Mail address (optional)</label>
+        <p class="error" id="host-mail-error" hidden></p>
+        <input type="email" id="host-mail" autocomplete="off" aria-describedby="host-mail-error">
+      </div>
+      <div class="check">
+        <input type="checkbox" id="host-approval" aria-describedby="host-approval-hint">
+        <label for="host-approval">Needs approval</label>
+      </div>
+      <p class="hint" id="host-approval-hint">New shows of this host wait under Requests.</p>
+      <button type="button" id="save-host">Save</button>
+
+      <h3>Link</h3>
+      <p id="revoked-note" hidden></p>
+      <div id="link-box" hidden>
+        <p class="hint">Whoever has this link can upload as this host.</p>
+        <p id="link-text"></p>
+      </div>
+      <div id="host-buttons" class="buttons">
+        <button type="button" id="show-link" aria-expanded="false" aria-controls="link-box">Show link</button>
+        <button type="button" id="copy-link">Copy link</button>
+        <button type="button" id="send-link">Send link by mail</button>
+        <button type="button" id="renew-link">Renew link</button>
+        <button type="button" id="revoke-link" class="destructive">Revoke link</button>
+      </div>
+      <p id="no-mail" class="hint" hidden>To send the link by mail, save a mail address first.</p>
+      <div id="host-question" class="notice" role="group" aria-labelledby="host-question-text" hidden>
+        <p id="host-question-text"></p>
+        <div class="buttons">
+          <button type="button" id="host-question-no" class="quiet">Cancel</button>
+          <button type="button" id="host-question-yes"></button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="panel-add" class="side" aria-labelledby="add-title" hidden>
+    <div class="side-head">
+      <h2 id="add-title" tabindex="-1">Add a host</h2>
+      <button type="button" class="close quiet">Close<span class="sr-only"> without adding</span></button>
+    </div>
+    <div class="side-body" role="region" aria-label="New host" tabindex="0">
+      <div class="field">
+        <label for="add-name">Name (required)</label>
+        <p class="hint" id="add-name-hint">The host sees it on the upload page. It cannot be changed later.</p>
+        <p class="error" id="add-name-error" hidden></p>
+        <input type="text" id="add-name" autocomplete="off" aria-describedby="add-name-hint add-name-error">
+      </div>
+      <div class="field">
+        <label for="add-mail">Mail address (optional)</label>
+        <p class="error" id="add-mail-error" hidden></p>
+        <input type="email" id="add-mail" autocomplete="off" aria-describedby="add-mail-error">
+      </div>
+      <div class="check">
+        <input type="checkbox" id="add-approval" aria-describedby="add-approval-hint">
+        <label for="add-approval">Needs approval</label>
+      </div>
+      <p class="hint" id="add-approval-hint">New shows of this host wait under Requests.</p>
+      <p id="add-message" class="error" hidden></p>
+      <button type="button" id="add-host">Add host</button>
+    </div>
+  </section>
+  </main>
+  </div>
+</body>
+</html>

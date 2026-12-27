@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 347 100" role="img" fill="none" stroke-linecap="round" stroke-linejoin="round">
+<title>ChuntFM and Mixcloud giving a high five</title>
+<defs>
+<mask id="egg-1-scene" maskUnits="userSpaceOnUse" x="0" y="0" width="347" height="100">
+<path stroke="#000" stroke-width="26" d="M64 50C88 50 100 84 138 80"/>
+<path stroke="#000" stroke-width="42" transform="translate(146 54) rotate(8)" d="M-9 -2 9 -2 8 14 -8 14z"/>
+<path stroke="#000" stroke-width="27" transform="translate(146 54) rotate(8)" d="M-16 -8-24 -30"/>
+<path stroke="#000" stroke-width="27" transform="translate(146 54) rotate(8)" d="M1 -10 2 -38"/>
+<path stroke="#000" stroke-width="27" transform="translate(146 54) rotate(8)" d="M17 -7 27 -28"/>
+<path stroke="#000" stroke-width="26" transform="translate(146 54) rotate(8)" d="M-12 16C-24 16 -32 8 -37 -1"/>
+<path stroke="#fff" stroke-width="18" d="M64 50C88 50 100 84 138 80"/>
+<path stroke="#fff" stroke-width="34" transform="translate(146 54) rotate(8)" d="M-9 -2 9 -2 8 14 -8 14z"/>
+<path stroke="#fff" stroke-width="19" transform="translate(146 54) rotate(8)" d="M-16 -8-24 -30"/>
+<path stroke="#fff" stroke-width="19" transform="translate(146 54) rotate(8)" d="M1 -10 2 -38"/>
+<path stroke="#fff" stroke-width="19" transform="translate(146 54) rotate(8)" d="M17 -7 27 -28"/>
+<path stroke="#fff" stroke-width="18" transform="translate(146 54) rotate(8)" d="M-12 16C-24 16 -32 8 -37 -1"/>
+<path stroke="#000" stroke-width="26" d="M276 50C256 50 244 84 208 80"/>
+<path stroke="#000" stroke-width="42" transform="translate(200 54) rotate(-8) scale(-1 1)" d="M-9 -2 9 -2 8 14 -8 14z"/>
+<path stroke="#000" stroke-width="27" transform="translate(200 54) rotate(-8) scale(-1 1)" d="M-16 -8-24 -30"/>
+<path stroke="#000" stroke-width="27" transform="translate(200 54) rotate(-8) scale(-1 1)" d="M1 -10 2 -38"/>
+<path stroke="#000" stroke-width="27" transform="translate(200 54) rotate(-8) scale(-1 1)" d="M17 -7 27 -28"/>
+<path stroke="#000" stroke-width="26" transform="translate(200 54) rotate(-8) scale(-1 1)" d="M-12 16C-24 16 -32 8 -37 -1"/>
+<path stroke="#fff" stroke-width="18" d="M276 50C256 50 244 84 208 80"/>
+<path stroke="#fff" stroke-width="34" transform="translate(200 54) rotate(-8) scale(-1 1)" d="M-9 -2 9 -2 8 14 -8 14z"/>
+<path stroke="#fff" stroke-width="19" transform="translate(200 54) rotate(-8) scale(-1 1)" d="M-16 -8-24 -30"/>
+<path stroke="#fff" stroke-width="19" transform="translate(200 54) rotate(-8) scale(-1 1)" d="M1 -10 2 -38"/>
+<path stroke="#fff" stroke-width="19" transform="translate(200 54) rotate(-8) scale(-1 1)" d="M17 -7 27 -28"/>
+<path stroke="#fff" stroke-width="18" transform="translate(200 54) rotate(-8) scale(-1 1)" d="M-12 16C-24 16 -32 8 -37 -1"/>
+<path stroke="#000" stroke-width="9" d="M276 50C256 50 244 84 208 80"/>
+<path stroke="#000" stroke-width="25" transform="translate(200 54) rotate(-8) scale(-1 1)" d="M-9 -2 9 -2 8 14 -8 14z"/>
+<path stroke="#000" stroke-width="10" transform="translate(200 54) rotate(-8) scale(-1 1)" d="M-16 -8-24 -30"/>
+<path stroke="#000" stroke-width="10" transform="translate(200 54) rotate(-8) scale(-1 1)" d="M1 -10 2 -38"/>
+<path stroke="#000" stroke-width="10" transform="translate(200 54) rotate(-8) scale(-1 1)" d="M17 -7 27 -28"/>
+<path stroke="#000" stroke-width="9" transform="translate(200 54) rotate(-8) scale(-1 1)" d="M-12 16C-24 16 -32 8 -37 -1"/>
+<g transform="translate(36 50)">
+<g transform="scale(0.09) translate(-472 -435)">
+<path fill="#000" stroke="#000" stroke-width="0" d="M105 435C179 262 316 146 472 146S766 262 839 435C766 608 629 725 472 725S179 608 105 435z"/>
+<path fill="#fff" d="M 472.17 145.561 C 315.54 145.561 178.79 261.991 105.63 435.031 C 127.32 486.321 154.59 532.631 186.3 572.411 L 186.3 435.031 C 221.98 435.031 250.91 463.961 250.91 499.641 L 250.91 639.141 C 259.75 646.571 268.81 653.571 278.06 660.111 L 278.06 435.031 C 313.74 435.031 342.67 463.961 342.67 499.641 L 342.67 696.871 C 351.9 700.931 361.28 704.571 370.77 707.761 L 370.77 549.881 C 406.45 549.881 435.38 578.811 435.38 614.491 L 435.38 722.341 C 447.5 723.771 459.77 724.501 472.17 724.501 C 628.8 724.501 765.55 608.071 838.71 435.031 C 765.55 261.991 628.8 145.561 472.17 145.561 Z"/>
+</g>
+<g transform="translate(0 0)">
+<circle cx="15.6" cy="0" r="11.1" fill="#000"/>
+</g>
+</g>
+<g transform="translate(307 50)">
+<g transform="translate(-307 -50)">
+<path fill="#000" stroke="#000" stroke-width="0" d="M280 28H334Q344 28 344 38V62Q344 72 334 72H280Q270 72 270 62V38Q270 28 280 28z"/>
+<path fill="#fff" fill-rule="evenodd" d="M280 28H334Q344 28 344 38V62Q344 72 334 72H280Q270 72 270 62V38Q270 28 280 28zM275.7 59.5V40.5H281.8L285.9 53.4 290 40.5H296.1V59.5H292V45.9L288 59.5H283.9L279.8 45.9V59.5zM298.8 48H313.8V52H298.8zM316.5 40.5H322.3L327.4 46.9 332.5 40.5H338.3L330.5 50 338.3 59.5H332.5L327.4 53.1 322.3 59.5H316.5L324.3 50z"/>
+</g>
+</g>
+<path stroke="#fff" stroke-width="5" d="M92 26 85 18M105 18 101 8M250 26 257 18M238 18 242 8"/>
+</mask>
+</defs>
+<path fill="currentColor" mask="url(#egg-1-scene)" d="M0 0H347V100H0z"/>
+</svg>

@@ -1,0 +1,14 @@
+{
+  "name": "chuntfm-upload-tests",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "unit": "node --test \"unit/*.test.js\"",
+    "e2e": "playwright test",
+    "test": "node --test \"unit/*.test.js\" && playwright test"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@playwright/test": "1.66.0"
+  }
+}

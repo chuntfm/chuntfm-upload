@@ -1,0 +1,479 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob:; media-src 'self' blob:; connect-src 'self' https://api.chunt.org; base-uri 'none'; form-action 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="no-referrer">
+  <title>ChuntFM uploads</title>
+  <link rel="icon" href="icon.svg">
+  <link rel="stylesheet" href="css/style.css">
+  <script src="config.js"></script>
+  <script type="module" src="js/app.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#detail">Skip to the details</a>
+
+  <div id="app">
+  <header>
+    <h1 id="page-title">ChuntFM uploads</h1>
+    <p id="demo-note" hidden>This is a demo. Nothing is sent or published.</p>
+    <p id="host-name" hidden></p>
+    <button type="button" class="logo" id="logo-egg" aria-label="ChuntFM and Mixcloud shaking hands">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 347 100" role="img" fill="none" stroke-linecap="round" stroke-linejoin="round">
+        <title>ChuntFM and Mixcloud shaking hands</title>
+        <defs>
+          <path id="logo-a2-larm" stroke-linecap="butt" d="M64 50C90 50 98 60 128 56"/>
+          <path id="logo-a2-rarm" stroke-linecap="butt" d="M212 57C236 61 250 50 272 50"/>
+          <path id="logo-a2-lpalm" d="M126 50 148 42V70L132 62z"/>
+          <path id="logo-a2-lthumb" d="M138 40C144 26 154 18 170 16"/>
+          <path id="logo-a2-lfingers" d="M148 41Q173 38 190 42M148 59Q178 57 204 62M148 77Q174 76 194 80"/>
+          <path id="logo-a2-rpalm" d="M175 42 208 40 222 52 216 66 198 72 175 70z"/>
+          <path id="logo-a2-web" d="M203 34 211 41"/>
+          <path id="logo-a2-rthumb" d="M204 34C188 21 174 26 158 35"/>
+          <path id="logo-a2-tips" d="M122 74 120 80M138 80 135 86M154 84 151 88"/>
+          <mask id="logo-a2-m1" maskUnits="userSpaceOnUse" x="0" y="0" width="347" height="100">
+            <path fill="#fff" d="M0 0H347V100H0z"/>
+            <g stroke="#000">
+              <use href="#logo-a2-rarm" stroke-width="8"/>
+              <use href="#logo-a2-rpalm" stroke-width="24"/>
+              <use href="#logo-a2-rthumb" stroke-width="8"/>
+              <use href="#logo-a2-larm" stroke-width="16"/>
+              <use href="#logo-a2-lpalm" stroke-width="28"/>
+              <use href="#logo-a2-lthumb" stroke-width="15"/>
+              <use href="#logo-a2-lfingers" stroke-width="13"/>
+              <use href="#logo-a2-rthumb" stroke-width="16"/>
+              <use href="#logo-a2-tips" stroke-width="14"/>
+            </g>
+          </mask>
+          <mask id="logo-a2-m2" maskUnits="userSpaceOnUse" x="0" y="0" width="347" height="100">
+            <path fill="#fff" d="M0 0H347V100H0z"/>
+            <g stroke="#000">
+              <use href="#logo-a2-rthumb" stroke-width="16"/>
+              <use href="#logo-a2-tips" stroke-width="14"/>
+            </g>
+          </mask>
+          <mask id="logo-a2-m3" maskUnits="userSpaceOnUse" x="0" y="0" width="347" height="100">
+            <path fill="#fff" d="M0 0H347V100H0z"/>
+            <g stroke="#000">
+              <use href="#logo-a2-rthumb" stroke-width="8"/>
+              <use href="#logo-a2-tips" stroke-width="7"/>
+              <use href="#logo-a2-web" stroke-width="8"/>
+            </g>
+          </mask>
+        </defs>
+        <g stroke="currentColor" mask="url(#logo-a2-m1)">
+          <use href="#logo-a2-rarm" stroke-width="18"/>
+          <use href="#logo-a2-rpalm" stroke-width="34"/>
+          <use href="#logo-a2-rthumb" stroke-width="18"/>
+        </g>
+        <g stroke="currentColor" mask="url(#logo-a2-m2)">
+          <use href="#logo-a2-larm" stroke-width="18"/>
+          <use href="#logo-a2-lpalm" stroke-width="30"/>
+          <use href="#logo-a2-lthumb" stroke-width="17"/>
+          <use href="#logo-a2-lfingers" stroke-width="15"/>
+        </g>
+        <g stroke="currentColor" mask="url(#logo-a2-m3)">
+          <use href="#logo-a2-rthumb" stroke-width="18"/>
+          <use href="#logo-a2-tips" stroke-width="16"/>
+        </g>
+        <path fill="currentColor" transform="translate(-6.5 10.8) scale(0.09)" d="M 472.17 145.561 C 315.54 145.561 178.79 261.991 105.63 435.031 C 127.32 486.321 154.59 532.631 186.3 572.411 L 186.3 435.031 C 221.98 435.031 250.91 463.961 250.91 499.641 L 250.91 639.141 C 259.75 646.571 268.81 653.571 278.06 660.111 L 278.06 435.031 C 313.74 435.031 342.67 463.961 342.67 499.641 L 342.67 696.871 C 351.9 700.931 361.28 704.571 370.77 707.761 L 370.77 549.881 C 406.45 549.881 435.38 578.811 435.38 614.491 L 435.38 722.341 C 447.5 723.771 459.77 724.501 472.17 724.501 C 628.8 724.501 765.55 608.071 838.71 435.031 C 765.55 261.991 628.8 145.561 472.17 145.561 Z M 645.72 558.191 C 577.7 558.191 522.56 503.051 522.56 435.031 C 522.56 367.011 577.7 311.871 645.72 311.871 C 713.74 311.871 768.88 367.011 768.88 435.031 C 768.88 503.051 713.73 558.191 645.72 558.191 Z"/>
+        <path fill="currentColor" fill-rule="evenodd" d="M280 28H334Q344 28 344 38V62Q344 72 334 72H280Q270 72 270 62V38Q270 28 280 28zM275.7 59.5V40.5H281.8L285.9 53.4 290 40.5H296.1V59.5H292V45.9L288 59.5H283.9L279.8 45.9V59.5zM298.8 48H313.8V52H298.8zM316.5 40.5H322.3L327.4 46.9 332.5 40.5H338.3L330.5 50 338.3 59.5H332.5L327.4 53.1 322.3 59.5H316.5L324.3 50z"/>
+        <path stroke="currentColor" stroke-width="5" d="M102 28 95 20M115 22 111 12M230 29 238 21M218 20 223 11"/>
+      </svg>
+    </button>
+    <span id="logo-egg-status" class="sr-only" role="status"></span>
+  </header>
+
+  <main id="main">
+  <p id="live" class="sr-only" role="status"></p>
+
+  <!-- Sidebar: all shows. On phones this is the home screen. -->
+  <nav id="uploads" aria-labelledby="uploads-title" hidden>
+    <div class="bar-head">
+      <h2 id="uploads-title" tabindex="-1">Your shows</h2>
+      <button type="button" id="new-upload" class="primary" hidden>New upload</button>
+    </div>
+    <div class="bar" role="region" aria-label="List of shows" tabindex="0">
+        <p id="link-note" class="notice" hidden></p>
+        <p id="storage-note" class="notice" hidden></p>
+        <ul id="uploads-list"></ul>
+        <p id="uploads-empty" hidden>Your uploads and their status will be listed here.</p>
+        <p id="uploads-help" class="hint">Keep your personal link. This list is saved only in this browser.</p>
+    </div>
+  </nav>
+
+    <!-- Content: the selected show. The title bar comes first in every view. -->
+    <div id="detail" role="region" aria-label="Selected show" tabindex="0">
+    <button type="button" id="go-back" class="back quiet" hidden>Back to your shows</button>
+    <noscript>
+      <p class="notice">This page needs JavaScript. Please switch it on in your browser. Problems? Discuss here: <a href="mailto:mail@chunt.org">mail@chunt.org</a></p>
+    </noscript>
+    <p id="loading">Loading your shows.</p>
+
+    <section id="view-nokey" aria-labelledby="nokey-title" hidden>
+      <div class="title-bar"><h2 id="nokey-title" tabindex="-1">Open your personal link</h2></div>
+      <div class="part">
+      <p id="nokey-text"><span id="nokey-reason"></span> No link? Write to <a class="contact" href="mailto:mail@chunt.org">mail@chunt.org</a>.</p>
+      <div class="field">
+        <label for="key-link">Your personal link</label>
+        <p class="hint" id="key-link-hint">Paste the whole link.</p>
+        <p class="error" id="key-link-error" hidden></p>
+        <input type="text" id="key-link" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="key-link-hint key-link-error">
+      </div>
+      <button type="button" id="key-save" class="primary">Open</button>
+      </div>
+    </section>
+
+    <!-- An uploaded show -->
+    <section id="show-view" aria-labelledby="show-title" hidden>
+      <div class="title-bar">
+        <h2 id="show-title" tabindex="-1"></h2>
+        <p class="state" id="show-state"><span class="sr-only">Status: </span><span class="word"></span></p>
+        <div class="buttons">
+          <a class="show-link button" target="_blank" rel="noreferrer noopener" hidden>Open show (new tab)</a>
+          <button type="button" class="edit">Edit details</button>
+          <button type="button" class="refresh">Check status</button>
+        </div>
+      </div>
+      <p class="message" id="show-message" hidden></p>
+      <p class="reason" hidden></p>
+      <div class="part wait" hidden>
+        <ol class="steps" aria-label="From upload to publication">
+          <li><span class="step-name">Upload</span> <span class="step-state"></span></li>
+          <li class="step-approval" hidden><span class="step-name">Approval</span> <span class="step-state"></span></li>
+          <li><span class="step-name">Processing</span> <span class="step-state"></span></li>
+          <li><span class="step-name">Published</span> <span class="step-state"></span></li>
+        </ol>
+        <p class="note" hidden>This can take about an hour. You can close this page. Keep your recording until the show is published.</p>
+      </div>
+      <p class="job notice" hidden></p>
+      <dl id="show-details" hidden></dl>
+      <div class="edit-link">
+        <p class="hint">To edit this show in another browser, save its edit link. Keep it private.</p>
+        <button type="button" class="copy-link">Copy edit link</button>
+      </div>
+      <button type="button" id="forget-show" hidden>Remove from this list</button>
+      <button type="button" id="open-delete" class="destructive" aria-expanded="false" aria-controls="step-delete">Delete show</button>
+    </section>
+
+    <!-- The new upload -->
+    <div id="form-intro" class="title-bar" hidden>
+      <h2 id="form-title" tabindex="-1">New upload</h2>
+      <p class="state draft"><span class="sr-only">Status: </span><span class="word">Draft</span></p>
+    </div>
+
+    <!-- Details of a published show -->
+    <section id="view-correction" class="title-bar" aria-labelledby="correction-title" hidden>
+      <h2 id="correction-title" tabindex="-1">Edit details</h2>
+      <p id="correction-text"></p>
+    </section>
+
+    <div id="error-summary" class="notice error-box" role="alert" tabindex="-1" hidden></div>
+    <div id="unavailable" class="notice" hidden>
+      <p id="unavailable-text"></p>
+      <p>You can already enter your details. They are saved in this browser.</p>
+      <button type="button" id="try-again">Try again</button>
+    </div>
+
+    <div class="groups">
+    <section id="step-file" class="part" aria-labelledby="file-title" hidden>
+      <h3 id="file-title">Audio</h3>
+      <p id="cancel-note" class="notice" hidden></p>
+      <p id="reload-note" class="notice" hidden></p>
+      <div id="pending-note" class="notice" hidden>
+        <p id="pending-text"></p>
+        <button type="button" id="pending-discard">Start a new upload instead</button>
+      </div>
+      <div class="field">
+        <label for="file">Audio file (required)</label>
+        <p class="hint" id="file-hint">MP3, WAV, AIFF, FLAC, M4A or Ogg</p>
+        <p class="error" id="file-error" hidden></p>
+        <input type="file" id="file" accept="audio/*,.mp3,.wav,.aif,.aiff,.flac,.m4a,.ogg,.oga,.opus" aria-describedby="file-hint file-error">
+        <p id="file-info"></p>
+      </div>
+      <button type="button" id="open-sound" class="option" disabled aria-expanded="false" aria-controls="step-edit"><span class="option-name">Sound</span> <span class="option-text" id="edit-summary"></span></button>
+    </section>
+
+    <section id="step-details" class="part" aria-labelledby="details-title" hidden>
+      <h3 id="details-title">Name and date</h3>
+      <p id="schedule-note" hidden>The list of recent shows could not be loaded. Please enter the name and the date yourself.</p>
+      <div class="field" id="recent-field" hidden>
+        <label for="recent">Recently aired (optional)</label>
+        <p class="hint" id="recent-hint">Fills in name and date.</p>
+        <select id="recent" aria-describedby="recent-hint">
+          <option value="">Choose a show</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="show">Show name (required)</label>
+        <p class="hint" id="show-hint">Example: Fog Horn Hour</p>
+        <p class="error" id="show-error" hidden></p>
+        <input type="text" id="show" autocomplete="off" aria-describedby="show-hint show-error">
+      </div>
+      <div class="field">
+        <label for="date">Date on air (required)</label>
+        <p class="error" id="date-error" hidden></p>
+        <input type="date" id="date" aria-describedby="date-error date-note">
+        <p id="date-note"></p>
+      </div>
+      <div class="field" id="published-field">
+        <p class="label">Published as</p>
+        <p id="name-preview"></p>
+        <p id="name-count" class="hint"></p>
+      </div>
+      <button type="button" id="open-name" class="option" aria-expanded="false" aria-controls="step-name"><span class="option-name">Use a different name</span> <span class="option-text" id="name-summary"></span></button>
+    </section>
+
+    <section id="step-more" class="part" aria-labelledby="step-more-title" hidden>
+      <h3 id="step-more-title">Details (optional)</h3>
+      <div class="field">
+        <label for="cover">Cover image</label>
+        <p class="hint" id="cover-hint">Square JPEG or PNG, up to 10 MB</p>
+        <p class="error" id="cover-error" hidden></p>
+        <input type="file" id="cover" accept="image/jpeg,image/png" aria-describedby="cover-hint cover-error cover-info">
+        <p id="cover-info"></p>
+        <p><a id="artwork-link" href="https://tag.chunt.org/artwork-generator" target="_blank" rel="noreferrer noopener">Open artwork generator (new tab)</a></p>
+      </div>
+      <div class="field">
+        <label for="description">Description</label>
+        <p class="error" id="description-error" hidden></p>
+        <textarea id="description" rows="2" aria-describedby="description-error"></textarea>
+      </div>
+      <div class="field">
+        <label for="tags">Tags</label>
+        <p class="hint" id="tags-hint">Up to 5 tags. Separate them with commas: ambient, dub, jazz</p>
+        <p class="error" id="tags-error" hidden></p>
+        <input type="text" id="tags" autocomplete="off" aria-describedby="tags-hint tags-error">
+      </div>
+      <div class="field">
+        <label for="tracklist">Tracklist</label>
+        <p class="hint" id="tracklist-hint">One track per line: Artist - Title. A time in front is optional: 12:30 Artist - Title. Use the times of your original file, before cutting.</p>
+        <p class="error" id="tracklist-error" hidden></p>
+        <textarea id="tracklist" rows="3" aria-describedby="tracklist-hint tracklist-error"></textarea>
+      </div>
+    </section>
+    </div>
+
+    <p id="correction-help" class="hint" hidden>To change the audio, write to <a class="contact" href="mailto:mail@chunt.org">mail@chunt.org</a>.</p>
+
+    <div id="form-actions" class="actions" hidden>
+      <button type="button" id="to-review" class="primary">Check your show</button>
+    </div>
+    <div id="correction-actions" class="actions buttons" hidden>
+      <button type="button" id="cancel-correction" class="quiet">Cancel</button>
+      <button type="button" id="send-correction" class="primary">Send changes</button>
+    </div>
+
+    <!-- Check, progress and result -->
+    <section id="step-review" hidden>
+      <div id="review-box" hidden>
+        <div class="title-bar">
+          <button type="button" id="go-form" class="back quiet">Back to the form</button>
+          <h2 id="review-title" tabindex="-1">Check your show</h2>
+        </div>
+        <p id="review-help">Nothing has been sent yet.</p>
+        <dl id="review"></dl>
+        <div class="actions"><button type="button" id="upload" class="primary">Upload</button></div>
+      </div>
+      <div id="progress-box" hidden>
+        <div class="title-bar">
+          <h2 id="progress-title" tabindex="-1">Uploading your show</h2>
+          <p class="label" id="progress-name"></p>
+        </div>
+        <div class="part">
+        <ol class="steps" aria-label="From upload to publication">
+          <li><span class="step-name">Upload</span> <span class="step-state"></span></li>
+          <li class="step-approval" hidden><span class="step-name">Approval</span> <span class="step-state"></span></li>
+          <li><span class="step-name">Processing</span> <span class="step-state"></span></li>
+          <li><span class="step-name">Published</span> <span class="step-state"></span></li>
+        </ol>
+        <div id="progress-running">
+          <label for="progress" class="sr-only">Part of the file that has been sent</label>
+          <progress id="progress" max="100" value="0"></progress>
+          <p id="progress-text"></p>
+          <p>Keep this page open until the upload is complete.</p>
+          <div class="buttons">
+            <button type="button" id="cancel-upload" class="quiet">Cancel upload</button>
+            <button type="button" id="retry-now" hidden>Try again now</button>
+          </div>
+          <div id="cancel-upload-confirm" class="notice" role="group" aria-labelledby="cancel-upload-text" hidden>
+            <p id="cancel-upload-text">Cancel this upload? The part already sent is discarded. Your details are kept.</p>
+            <div class="buttons">
+              <button type="button" id="cancel-upload-no" class="quiet">Keep uploading</button>
+              <button type="button" id="cancel-upload-yes" class="destructive">Cancel upload</button>
+            </div>
+          </div>
+        </div>
+        <p id="done-note" hidden>Processing can take about an hour. You can close this page. Keep your recording until the show is published.</p>
+        </div>
+        <div id="progress-done" hidden>
+          <div class="part" id="done-link">
+          <h3>For later changes</h3>
+          <p>You can edit the details in this browser after publication. For another browser, save the edit link. Keep it private.</p>
+          <div class="buttons">
+            <button type="button" id="done-copy">Copy edit link</button>
+          </div>
+          <p id="done-message" hidden></p>
+          </div>
+        </div>
+      </div>
+    </section>
+    </div>
+
+    <!-- Right panels, one at a time. On phones and small windows they take the place of the content. -->
+    <section id="step-edit" class="side" aria-labelledby="edit-title" hidden>
+      <div class="side-head">
+        <h2 id="edit-title" tabindex="-1">Sound</h2>
+        <button type="button" class="close quiet">Close<span class="sr-only"> Sound</span></button>
+      </div>
+      <div class="side-body" role="region" aria-label="Sound settings" tabindex="0">
+        <p class="hint">Your original file is never changed.</p>
+
+        <!-- Player: transport, scrubber with the kept range, times, cut fields -->
+        <div class="player" role="group" aria-labelledby="listen-title">
+          <div class="player-head">
+            <h3 id="listen-title">Listen and cut</h3>
+            <button type="button" id="stop-all"><svg class="icon" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><rect x="1" y="1" width="10" height="10"/></svg>Stop sound</button>
+          </div>
+          <div class="transport">
+            <button type="button" id="back-60" aria-label="-60, back 60 seconds">-60</button>
+            <button type="button" id="back-10" aria-label="-10, back 10 seconds">-10</button>
+            <button type="button" id="back-1" aria-label="-1, back 1 second">-1</button>
+            <button type="button" id="play" aria-label="Play">
+              <svg class="icon icon-play" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M2 0 12 6 2 12z"/></svg>
+              <svg class="icon icon-pause" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M1 0h4v12H1zM7 0h4v12H7z"/></svg>
+            </button>
+            <button type="button" id="fwd-1" aria-label="+1, forward 1 second">+1</button>
+            <button type="button" id="fwd-10" aria-label="+10, forward 10 seconds">+10</button>
+            <button type="button" id="fwd-60" aria-label="+60, forward 60 seconds">+60</button>
+          </div>
+          <label for="pos" class="sr-only">Position</label>
+          <div class="scrubber">
+            <!-- The script sets x, width, x1 and x2 in percent as SVG attributes. -->
+            <svg class="cut-marks" aria-hidden="true" focusable="false">
+              <rect class="cut-whole" x="0" y="11" width="100%" height="2"/>
+              <rect class="cut-kept" id="cut-kept" x="0%" y="8" width="100%" height="8"/>
+              <line class="cut-edge" id="cut-from" x1="0%" x2="0%" y1="3" y2="21"/>
+              <line class="cut-edge" id="cut-to" x1="100%" x2="100%" y1="3" y2="21"/>
+            </svg>
+            <input type="range" id="pos" min="0" max="0" step="1" value="0">
+          </div>
+          <div class="times">
+            <output id="pos-text" for="pos" aria-live="off">0:00</output>
+            <span id="pos-length"><span class="sr-only">Length </span><span id="pos-total"></span></span>
+          </div>
+          <div class="columns">
+            <div class="field">
+              <label for="start">Start</label>
+              <p class="error" id="start-error" hidden></p>
+              <div class="joined">
+                <input type="text" id="start" autocomplete="off" aria-describedby="cut-hint start-error">
+                <button type="button" id="set-start">Start here</button>
+              </div>
+            </div>
+            <div class="field">
+              <label for="end">End</label>
+              <p class="error" id="end-error" hidden></p>
+              <div class="joined">
+                <input type="text" id="end" autocomplete="off" aria-describedby="cut-hint end-error">
+                <button type="button" id="set-end">End here</button>
+              </div>
+            </div>
+          </div>
+          <p id="cut-hint" class="hint">Type a time like 1:02:30, or use the player.</p>
+        </div>
+
+        <div id="jingles" hidden>
+          <h3>Jingles (short station sounds)</h3>
+          <div class="columns">
+            <div class="field">
+              <label for="jingle-start">Start jingle</label>
+              <select id="jingle-start"><option value="">None</option></select>
+            </div>
+            <div class="field">
+              <label for="jingle-end">End jingle</label>
+              <select id="jingle-end"><option value="">None</option></select>
+            </div>
+          </div>
+        </div>
+
+        <h3>Preview</h3>
+        <p class="hint">15 seconds, with changes.</p>
+        <div class="buttons">
+          <button type="button" id="preview-start">Preview start</button>
+          <button type="button" id="preview-end">Preview end</button>
+        </div>
+        <p id="edit-message"></p>
+      </div>
+      <div class="side-foot"><button type="button" class="panel-done primary">Done<span class="sr-only">, back to the show</span></button></div>
+    </section>
+
+    <section id="step-name" class="side" aria-labelledby="name-title" hidden>
+      <div class="side-head">
+        <h2 id="name-title" tabindex="-1">Different name</h2>
+        <button type="button" class="close quiet">Close<span class="sr-only"> Different name</span></button>
+      </div>
+      <div class="side-body" role="region" aria-label="Name settings" tabindex="0">
+        <p>Please use the standard name: Show name @ ChuntFM date. The station's archive and restream read the date from it. Use a different name only if you have a good reason.</p>
+        <div class="check">
+          <input type="checkbox" id="custom-name-on">
+          <label for="custom-name-on">Use a different name</label>
+        </div>
+        <div class="field" id="custom-name-field" hidden>
+          <label for="custom-name">Complete name (required)</label>
+          <p class="hint" id="custom-name-hint">Published exactly as you type it. Nothing is added.</p>
+          <p class="error" id="custom-name-error" hidden></p>
+          <input type="text" id="custom-name" autocomplete="off" aria-describedby="custom-name-hint custom-name-error custom-name-count">
+          <p id="custom-name-count" class="hint"></p>
+        </div>
+      </div>
+      <div class="side-foot"><button type="button" class="panel-done primary">Done<span class="sr-only">, back to the show</span></button></div>
+    </section>
+
+    <!-- Delete a published show, or withdraw one that is not published yet -->
+    <section id="step-delete" class="side" aria-labelledby="delete-title" hidden>
+      <div class="side-head">
+        <h2 id="delete-title" tabindex="-1">Delete show</h2>
+        <button type="button" class="close quiet">Close<span class="sr-only" id="delete-close"> without deleting</span></button>
+      </div>
+      <div class="side-body" role="region" aria-label="Deletion" tabindex="0">
+        <p id="delete-name" class="strong"></p>
+        <p id="delete-text" hidden></p>
+        <fieldset id="delete-places" aria-describedby="delete-places-error">
+          <legend>What should be removed?</legend>
+          <p class="error" id="delete-places-error" hidden></p>
+          <div class="check">
+            <input type="checkbox" id="delete-mixcloud" aria-describedby="delete-mixcloud-hint delete-places-error">
+            <label for="delete-mixcloud">Remove from Mixcloud</label>
+          </div>
+          <p class="hint" id="delete-mixcloud-hint">Cannot be undone. Plays, comments and the address of the show are gone.</p>
+          <div class="check">
+            <input type="checkbox" id="delete-archive" aria-describedby="delete-archive-hint delete-places-error">
+            <label for="delete-archive">Remove from the station's restream archive</label>
+          </div>
+          <p class="hint" id="delete-archive-hint">The show is no longer played in the restream.</p>
+          <p class="hint" id="delete-restream" hidden>The station takes care of the copy in the restream.</p>
+        </fieldset>
+        <div class="field">
+          <label for="delete-confirm">Type DELETE to confirm (required)</label>
+          <p class="error" id="delete-confirm-error" hidden></p>
+          <input type="text" id="delete-confirm" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-describedby="delete-confirm-error">
+        </div>
+        <p class="error" id="delete-error" hidden></p>
+        <div class="buttons">
+          <button type="button" id="delete-cancel" class="quiet">Cancel</button>
+          <button type="button" id="delete-send" class="destructive">Delete show</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <p>Problems? Discuss here: <a class="contact" href="mailto:mail@chunt.org">mail@chunt.org</a></p>
+  </footer>
+  </div>
+</body>
+</html>

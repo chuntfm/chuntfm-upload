@@ -122,6 +122,9 @@ TRACK = {"start": 1, "artist": "A", "title": "B"}
     {"details": {}}, {"details.tags": ["a"] * 6}, {"details.tags": [""]}, {"details.description": "x" * 1001}, {"details.description": "a\x00b"},
     {"details.date": "2026-02-30"}, {"details.tracklist": [TRACK] * 501}, {"details.tracklist": [{**TRACK, "start": "1"}]},
     {"details.tracklist": [{**TRACK, "title": "\ud800"}]}, {"details.name": "x" * 101, "name": "x" * 101},
+    {"details.hosts": ["a", "b", "c"]}, {"details.hosts": ["pola", "Pola"]}, {"details.hosts": ["a b"]}, {"details.hosts": [""]},
+    {"details.hosts": ["x" * 51]}, {"details.hosts": ["pola\n"]}, {"details.hosts": ["p\u00f6la"]}, {"details.hosts": ["../x"]},
+    {"details.hosts": [5]}, {"details.hosts": "pola"}, {"details.hosts": None}, {"hosts_tagged": "pola"}, {"hosts_tagged": ["a", "b", "c"]},
 ], ids=str)
 def test_forged_values(world, changes):
     meta = world.meta(world.sounds.mp3)
@@ -143,7 +146,7 @@ def test_damaged_json(world, raw):
 
 def test_unknown_fields_and_results_are_not_taken_over(world):
     meta = {**world.meta(world.sounds.mp3), "unlisted": True, "mixcloud_key": "/example-account/other/", "places": ["archive"], "length": 5,
-            "url": "https://example.org/", "notice": "gone"}
+            "url": "https://example.org/", "notice": "gone", "hosts_tagged": ["pola"]}
     meta["details"]["hosts-0-username"] = "x"
     world.last_id -= 1
     upload = world.upload(raw=json.dumps(meta))
@@ -151,6 +154,7 @@ def test_unknown_fields_and_results_are_not_taken_over(world):
     status = world.status(upload)
     assert "unlisted" not in status and "hosts-0-username" not in status["details"]
     assert (status["places"], status["length"], status["notice"]) == (["mixcloud"], 60, None)
+    assert status["hosts_tagged"] == []
     assert status["mixcloud_key"] == world.mock.shows[0]["key"]
 
 

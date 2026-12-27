@@ -153,7 +153,7 @@ def interrupt(monkeypatch, at: int, after: bool) -> list[str]:
 
         monkeypatch.setattr(files, name, change)
 
-    for name in ("write_json", "move", "remove", "remove_folder"):
+    for name in ("write_json", "move", "remove", "remove_folder", "copy"):
         watch(name)
     return changes
 
@@ -174,9 +174,12 @@ def interrupted_runs(world, action, after):
         at += 1
 
 
+@pytest.mark.parametrize("has_archive", [False, True])
 @pytest.mark.parametrize("after", [False, True])
-def test_an_interrupted_run_continues_without_a_duplicate(world, after):
+def test_an_interrupted_run_continues_without_a_duplicate(world, after, has_archive):
     world.configure(max_uploads_per_day=1000)
+    if has_archive:
+        world.hand_over(quiet_hours=None)
     edit = {"start": 5, "end": 50, "jingle_start": None, "jingle_end": None}
     shows = 0
 
@@ -195,6 +198,7 @@ def test_an_interrupted_run_continues_without_a_duplicate(world, after):
         status = world.status(upload)
         if status["state"] == "published":
             assert len(sent) == 1
+            assert status["places"] == (["mixcloud", "archive"] if has_archive else ["mixcloud"])
         else:  # stopped between the note that it is being sent and the sending
             assert (status["state"], status["attention"], len(sent)) == ("failed", "check", 0), change
         assert world.names("work") == [], change
@@ -203,6 +207,10 @@ def test_an_interrupted_run_continues_without_a_duplicate(world, after):
     names = [show["name"] for show in world.mock.shows]
     assert len(names) == len(set(names))
     assert len(names) >= shows - 1
+    if has_archive:
+        lines = world.archive_list.read_text().splitlines()
+        assert len(lines) == len(set(lines)) == len(names) + 2 == len(world.names("archive"))
+        assert world.playlist.read_text() == "\n"
 
 
 @pytest.mark.parametrize("how", ["ok", "500"])

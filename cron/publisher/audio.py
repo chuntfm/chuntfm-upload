@@ -4,11 +4,12 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
-from publisher import files
+from publisher import files, records
 from publisher.settings import AudioFormat
 
 PCM = r"pcm_\w+"
@@ -25,6 +26,8 @@ SAME_FORM = "aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo"
 
 PROBE_SECONDS = 300
 RUN_SECONDS = 3 * 3600
+JINGLE_ENDINGS = ("mp3", "wav", "aiff", "aif", "flac", "m4a", "ogg")
+MAX_JINGLE = 20_000_000
 
 
 class AudioError(Exception):
@@ -148,9 +151,28 @@ def render(
     return mixcloud.path, archive and archive.path
 
 
+def _is_label(label: str) -> bool:
+    try:
+        label.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return bool(label) and not records.CONTROL.search(label)
+
+
+def jingles(folder: Path) -> dict[str, Path]:
+    """The jingles that can be used, by label. The label is the file name without the ending. Links are left out."""
+    found = {}
+    for name in sorted(os.listdir(folder)):
+        label, _, name_ending = name.rpartition(".")
+        if name.startswith(("_", ".")) or name_ending.lower() not in JINGLE_ENDINGS or not _is_label(label):
+            continue
+        entry = os.lstat(folder / name)
+        if stat.S_ISREG(entry.st_mode) and entry.st_size <= MAX_JINGLE:
+            found.setdefault(label, folder / name)
+    return found
+
+
 def jingle(folder: Path | None, label: str) -> Source | None:
-    """Finds a jingle by its label, the file name without the ending."""
-    for path in sorted(folder.iterdir()) if folder else []:
-        if path.stem == label and path.suffix.lower() in (".mp3", ".wav", ".aiff", ".aif", ".flac", ".m4a", ".ogg"):
-            return probe(path)
-    return None
+    """Finds a jingle by its label."""
+    path = jingles(folder).get(label) if folder else None
+    return path and probe(path)

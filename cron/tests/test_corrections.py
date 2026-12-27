@@ -56,7 +56,7 @@ def test_the_request_holds_only_allowed_fields(world):
     }
 
 
-@pytest.mark.parametrize("name", ["publish", "unlisted", "hosts-0-username", "tags-5-tag", "mp3", "picture"])
+@pytest.mark.parametrize("name", ["publish", "unlisted", "hosts-2-username", "hosts-0-name", "tags-5-tag", "mp3", "picture"])
 def test_the_client_refuses_other_fields(world, name):
     with pytest.raises(ValueError):
         Mixcloud(world.settings, world.clock).edit_show("/example-account/show/", [(name, "x")], None, lambda: None)

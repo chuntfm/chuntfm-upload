@@ -131,6 +131,10 @@ def create_app(settings: Settings, clock: Callable[[], datetime] = times.now) ->
         content, content_type = await uploads.jingle(name)
         return Response(content, media_type=content_type)
 
+    @app.get(f"{base}/uploads")
+    async def shows(request: Request):
+        return await uploads.shows(host_of(request))
+
     @app.post(f"{base}/uploads")
     async def start(request: Request):
         host = host_of(request)

@@ -18,6 +18,8 @@ NOTICES = ("deletion_refused", "deletion_failed", "withdrawn_too_late", "mixclou
 PLACES = ("mixcloud", "archive")
 
 MAX_DESCRIPTION, MAX_TAGS, MAX_TAG, MAX_TRACKS, MAX_TRACK_TEXT = 1000, 5, 100, 500, 300
+MAX_HOSTS = 2
+USERNAME = r"[A-Za-z0-9_-]{1,50}"
 
 
 def text_of(time: datetime) -> str:
@@ -117,10 +119,19 @@ key_id = matching(r"[0-9a-f]{12}")
 mixcloud_key = matching(r"/[^/\s]+/[^/\s]+/")
 address = matching(r"https://\S+")
 
+
+def hosts(value):
+    """Usernames on Mixcloud, none of them twice."""
+    found = list_of(matching(USERNAME))(value)
+    _need(len(found) <= MAX_HOSTS and len({name.casefold() for name in found}) == len(found))
+    return found
+
+
 TRACK = {"start": (optional(seconds), REQUIRED), "artist": (line, REQUIRED), "title": (line, REQUIRED)}
 DETAILS = {
     "show": (line, REQUIRED), "date": (day, REQUIRED), "name": (optional(line), REQUIRED), "description": (text(5000), REQUIRED),
     "tags": (list_of(line), REQUIRED), "tracklist": (list_of(fields(TRACK)), REQUIRED),
+    "hosts": (hosts, []),
 }
 EDIT = {
     "start": (optional(seconds), REQUIRED), "end": (optional(seconds), REQUIRED),
@@ -155,6 +166,7 @@ RECORD = {
     "attention": (optional(one_of("archive_failed", "check")), None),
     "rate_limited": (boolean, False),
     "archive_file": (optional(line), None),
+    "hosts_tagged": (optional(hosts), None),
 }
 REQUEST = {
     "number": (whole(1), REQUIRED),
@@ -200,7 +212,10 @@ def clean_reason(reason: str | None) -> str | None:
 
 def clear_results(record: dict) -> None:
     """Empties the fields that only the cron job sets."""
-    record.update(length=None, url=None, mixcloud_key=None, places=[], notice=None, reason=None, attention=None, rate_limited=False, archive_file=None)
+    record.update(
+        length=None, url=None, mixcloud_key=None, places=[], notice=None, reason=None, attention=None, rate_limited=False, archive_file=None,
+        hosts_tagged=None,
+    )
 
 
 # The rules for finished uploads and corrections that go beyond the schema

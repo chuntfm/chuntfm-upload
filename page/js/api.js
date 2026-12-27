@@ -11,6 +11,14 @@ export class ApiError extends Error {
   }
 }
 
+// The list of the server names shows by the SHA-256 of their ID. The ID, which a deletion needs, is only known to the
+// browser that made the upload and through an edit link.
+export async function handleOf(id) {
+  const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(id));
+  return Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+export const isHandle = (id) => /^[0-9a-f]{64}$/.test(id);
+
 export async function send(url, options = {}) {
   let response;
   try {
@@ -59,6 +67,7 @@ export function createClient({ api, key }) {
     putCover: async (id, file, signal) =>
       json(await call(`/uploads/${id}/cover`, { method: "PUT", headers: { "Content-Type": file.type }, body: file, signal })),
     finish: (id) => post(`/uploads/${id}/finish`),
+    uploads: async () => json(await call("/uploads")),
     status: async (id) => json(await call(`/uploads/${id}`)),
     edit: (id, body) => post(`/uploads/${id}/edit`, body),
     // Asks the station to delete a published show, to withdraw one that is not published yet,

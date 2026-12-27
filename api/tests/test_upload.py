@@ -1,7 +1,9 @@
 """The requests of the upload page, with their errors and limits."""
 
 import asyncio
+import hashlib
 import json
+import re
 
 import pytest
 from conftest import API, BASE, details, problem, wav
@@ -417,3 +419,219 @@ async def test_cors_and_unknown_addresses(world):
         assert (await world.http.get(BASE + path)).status_code == 404
         assert (await world.http.get("http://api.example.org" + path)).status_code == 404
     assert (await host.call("DEL" + "ETE", "/config")).status_code == 405
+
+
+async def listed(host) -> list[dict]:
+    answer = await host.call("GET", "/uploads")
+    assert answer.status_code == 200, answer.text
+    assert set(answer.json()) == {"uploads"}
+    return answer.json()["uploads"]
+
+
+def handle_of(upload: str) -> str:
+    return hashlib.sha256(upload.encode()).hexdigest()
+
+
+async def seen(host, upload: str) -> dict:
+    """The status of a show as somebody sees it who does not know the ID."""
+    status = await host.status(upload)
+    assert status.pop("id") == upload
+    if status["correction"]:
+        del status["correction"]["id"]
+    return {"handle": handle_of(upload), **status}
+
+
+async def test_list_has_only_own_shows(world):
+    host, other = world.host("Pola"), world.host("Kiosk")
+    assert await listed(host) == []
+    uploads = []
+    for make in (host.published, host.upload, host.start):
+        uploads.append(await make())
+        world.clock.forward(minutes=1)
+    foreign = await other.published()
+    await host.put(uploads[2], wav(1000)[:400])
+    # The same answers as for each show alone, but without IDs, newest first
+    assert await listed(host) == [await seen(host, upload) for upload in reversed(uploads)]
+    assert [show["size"] for show in await listed(host)] == [400, 1000, 1000]
+    assert [show["handle"] for show in await listed(other)] == [handle_of(foreign)]
+    text = (await host.call("GET", "/uploads")).text
+    assert handle_of(foreign) not in text and "Kiosk" not in text and "Pola" not in text and host.key not in text
+
+
+async def test_list_needs_a_valid_key(world):
+    host = world.host()
+    await host.published()
+    for key in ("", "short", "x" * 32, host.key[:-1]):
+        answer = await host.call("GET", "/uploads", headers={"X-Upload-Key": key})
+        assert problem(answer) == (401, "invalid_key")
+    world.hosts.disable("Pola")
+    assert problem(await host.call("GET", "/uploads")) == (401, "invalid_key")
+
+
+async def test_list_after_a_renewed_link(world):
+    host = world.host()
+    earlier = await host.published()
+    old_key = host.key
+    host.key = world.hosts.renew("Pola", "2026-12-26").key
+    world.clock.forward(minutes=1)
+    later = await host.upload()
+    assert [show["handle"] for show in await listed(host)] == [handle_of(later), handle_of(earlier)]
+    assert (await host.status(earlier))["id"] == earlier
+    assert problem(await host.call("GET", "/uploads", headers={"X-Upload-Key": old_key})) == (401, "invalid_key")
+    # A new host with the same name is another person
+    world.hosts.disable("Pola")
+    world.hosts.remove("Pola")
+    assert await listed(world.host("Pola")) == []
+
+
+async def test_list_shows_corrections_only_at_their_show(world):
+    host = world.host()
+    upload, other = await host.published(), await host.published()
+    job = (await host.post(f"/uploads/{upload}/edit", {**details(), "new_cover": False})).json()["id"]
+    assert all(show["correction"] is None for show in await listed(host))
+    await host.post(f"/uploads/{job}/finish")
+    shows = {show["handle"]: show for show in await listed(host)}
+    assert shows == {handle_of(upload): await seen(host, upload), handle_of(other): await seen(host, other)}
+    assert shows[handle_of(upload)]["correction"] == {"state": "waiting", "reason": None, "notice": None}
+
+
+async def test_list_has_a_limit(world, monkeypatch):
+    monkeypatch.setattr("station.uploads.MAX_LISTED", 2)
+    host = world.host()
+    uploads = []
+    for _ in range(3):
+        uploads.append(await host.published())
+        world.clock.forward(minutes=1)
+    assert [show["handle"] for show in await listed(host)] == [handle_of(uploads[2]), handle_of(uploads[1])]
+
+
+async def test_list_leaves_out_what_cannot_be_read(world):
+    host = world.host()
+    good, broken, expired, incomplete = await host.published(), await host.published(), await host.start(), await host.start()
+    (world.remote / f"status/{broken}.json").write_text("{")
+    (world.remote / f"incoming/{expired}/audio.wav").unlink()
+    (world.remote / f"incoming/{expired}").rmdir()
+    (world.remote / f"incoming/{incomplete}/audio.wav").unlink()
+    assert [show["handle"] for show in await listed(host)] == [handle_of(good)]
+    await world.stand_in.stop()
+    assert problem(await host.call("GET", "/uploads")) == (503, "unavailable")
+
+
+async def test_list_can_be_read_by_the_page(world):
+    answer = await world.host().call("GET", "/uploads", headers={"Origin": "https://upload.example.org"})
+    assert answer.headers["access-control-allow-origin"] == "https://upload.example.org"
+
+
+ANY_ID = re.compile(r"(?<![0-9a-f])[0-9a-f]{32}(?![0-9a-f])")
+
+
+async def test_the_key_alone_never_leads_to_an_id(world):
+    world.configure(max_uploads_per_key_per_day=10)
+    host = world.host()
+    uploads = [await host.published(), await host.upload(), await host.start()]
+    for state in ("processing", "failed", "deleted", "withdrawn"):
+        uploads.append(await host.upload())
+        world.write_status(uploads[-1], state=state, reason="Not readable")
+    show, handle = uploads[0], handle_of(uploads[0])
+    references = [world.read_status(upload)["reference"] for upload in uploads]
+    texts = []
+
+    async def look() -> None:
+        texts.append((await host.call("GET", "/uploads")).text)
+        for upload in uploads:
+            answer = await host.call("GET", f"/uploads/{handle_of(upload)}")
+            assert answer.json() == await seen(host, upload)
+            texts.append(answer.text)
+
+    await look()
+    answer = await host.post(f"/uploads/{handle}/edit", {**details(), "new_cover": True})
+    job = answer.json()["id"]
+    assert answer.json() == {"id": job} and job not in uploads
+    texts += [answer.text, (await host.call("GET", f"/uploads/{job}")).text, (await host.post(f"/uploads/{job}/finish")).text]
+    texts.append((await host.call("PUT", f"/uploads/{job}/cover", content=PNG, headers={"Content-Type": "image/png"})).text)
+    texts += [(await host.post(f"/uploads/{job}/finish")).text, (await host.call("GET", f"/uploads/{job}")).text]
+    texts.append((await host.post(f"/uploads/{handle}/edit", {**details(), "new_cover": False})).text)
+    assert problem(await host.post(f"/uploads/{handle}/edit", {**details(), "new_cover": False})) == (409, "correction_waiting")
+    await look()
+    everything = "".join(texts)
+    assert set(ANY_ID.findall(everything)) == {job}
+    assert not any(secret in everything for secret in (*uploads, *references))
+    # The list does not even hold the ID of the correction
+    for text in ((await host.call("GET", "/uploads")).text, (await host.call("GET", f"/uploads/{handle}")).text):
+        assert not ANY_ID.search(text) and '"id"' not in text and '"upload"' not in text and "reference" not in text
+    assert (await host.status(show))["correction"]["id"] == job
+
+
+@pytest.mark.parametrize("state", ["uploading", "approval", "waiting", "processing", "failed", "published"])
+async def test_deleting_needs_the_id_of_the_show(world, state):
+    host = world.host(needs_approval=state == "approval")
+    upload = await host.start() if state == "uploading" else await host.published() if state == "published" else await host.upload()
+    if state in ("processing", "failed"):
+        world.write_status(upload, state=state)
+    before = world.read_status(upload), world.requests()
+    bodies = ({}, {"mixcloud": True, "archive": True}, {"mixcloud": True, "archive": False})
+    for body in bodies:
+        assert problem(await host.post(f"/uploads/{handle_of(upload)}/delete", body)) == (404, "not_found")
+    assert (world.read_status(upload), world.requests()) == before
+    body = bodies[1] if state == "published" else {}
+    assert (await host.post(f"/uploads/{upload}/delete", body)).status_code == 200
+
+
+async def test_the_id_of_a_correction_deletes_nothing(world):
+    host = world.host()
+    upload = await host.published()
+    job = (await host.post(f"/uploads/{handle_of(upload)}/edit", {**details(), "new_cover": False})).json()["id"]
+    before = world.read_status(upload)
+
+    async def refused() -> None:
+        for name in (job, handle_of(job)):
+            for body in ({}, {"mixcloud": True, "archive": True}):
+                assert problem(await host.post(f"/uploads/{name}/delete", body)) == ((422, "validation") if name == job else (404, "not_found"))
+
+    await refused()
+    assert (await host.post(f"/uploads/{job}/finish")).json() == {"state": "waiting"}
+    await refused()
+    for state in ("processing", "failed", "published"):
+        world.write_status(job, state=state)
+        await refused()
+    assert world.read_status(upload) == before and not world.requests()
+
+
+async def test_handle_works_only_for_looking_and_correcting(world):
+    host, other = world.host("Pola"), world.host("Kiosk")
+    unfinished, published = await host.start(), await host.published()
+    body = {**details(), "new_cover": False}
+    handle = handle_of(unfinished)
+    assert problem(await host.put(handle, wav(1000))) == (404, "not_found")
+    assert problem(await host.call("PUT", f"/uploads/{handle}/cover", content=PNG, headers={"Content-Type": "image/png"})) == (404, "not_found")
+    assert problem(await host.post(f"/uploads/{handle}/finish")) == (404, "not_found")
+    for name in (handle_of(published), handle_of("0" * 32), handle_of(published).upper(), handle_of(published)[:-1]):
+        assert problem(await other.call("GET", f"/uploads/{name}")) == (404, "not_found")
+        assert problem(await other.post(f"/uploads/{name}/edit", body)) == (404, "not_found")
+
+
+async def test_correction_by_handle_follows_the_rules(world):
+    world.configure(max_edits_per_key_per_day=2)
+    host = world.host("Nachtbus", needs_approval=True)
+    body = {**details(show="New name"), "new_cover": False}
+
+    async def edit(upload: str):
+        return await host.post(f"/uploads/{handle_of(upload)}/edit", body)
+
+    waiting, archived, published = await host.upload(), await host.published(places=["archive"]), await host.published()
+    assert problem(await edit(waiting)) == (422, "validation")
+    assert problem(await edit(archived)) == (410, "gone")
+    assert problem(await host.post(f"/uploads/{handle_of(published)}/edit", {**body, "show": ""})) == (422, "validation")
+    world.configure(allow_edits_flagged_hosts=False)
+    assert problem(await edit(published)) == (422, "validation")
+    world.configure(allow_edits_flagged_hosts=True)
+    job = (await edit(published)).json()["id"]
+    assert problem(await edit(job)) == (422, "validation")
+    assert (await host.post(f"/uploads/{job}/finish")).json() == {"state": "waiting"}
+    assert world.read_status(job)["upload"] == published
+    assert problem(await edit(published)) == (409, "correction_waiting")
+    world.write_status(job, state="published")
+    assert (await edit(published)).status_code == 200
+    assert problem(await edit(published)) == (429, "limit_reached")
+    host.key = world.hosts.renew("Nachtbus", "2026-12-26").key
+    assert (await host.call("GET", f"/uploads/{handle_of(published)}")).status_code == 200

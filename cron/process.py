@@ -7,7 +7,7 @@ import sys
 import time
 from datetime import datetime, timezone
 
-from publisher import corrections, decisions, files, shows
+from publisher import archive, corrections, decisions, files, shows
 from publisher.mixcloud import RateLimited, Unavailable
 from publisher.records import text_of
 from publisher.run import SHARED, Run
@@ -48,6 +48,8 @@ def process(run: Run) -> bool:
     """Returns False if the account could not be confirmed. Then nothing was changed."""
     if not is_right_account(run):
         return False
+    run.guard("jingles", archive.mirror_jingles, run)
+    run.guard("archive", archive.remove_leftovers, run)
     for job in shows.unfinished(run):
         run.guard(job["id"], shows.advance, run, job)
     decisions.read_all(run)
@@ -61,6 +63,7 @@ def process(run: Run) -> bool:
         run.guard(upload, shows.take, run, upload)
     shows.clean_incoming(run)
     shows.clean_failed(run)
+    archive.update_playlist(run)
     status = {"last_run": text_of(run.now()), "manages_archive": run.settings.archive_handover}
     files.write_json(run.folder / "status" / "cron.json", status, SHARED)
     return True

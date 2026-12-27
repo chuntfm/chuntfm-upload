@@ -11,6 +11,8 @@ ready       the file for Mixcloud exists, nothing was sent
 sending     an upload was started and its outcome is not known
 sent        Mixcloud accepted the upload, the show is not verified
 verified    the show was found on Mixcloud
+archiving   published, is placed in the archive (only while ARCHIVE_HANDOVER is on)
+refused     Mixcloud refused the show, it goes to the archive only (only while ARCHIVE_HANDOVER is on)
 failing     moves to failed/
 withdrawing is removed
 """
@@ -22,11 +24,11 @@ from collections.abc import Callable
 from datetime import timedelta
 from pathlib import Path
 
-from publisher import audio, files, records
+from publisher import archive, audio, files, records
 from publisher.files import Rejected
-from publisher.mixcloud import NotConnected, RateLimited, Refused, Unavailable, Unclear, form_fields
+from publisher.mixcloud import NotConnected, RateLimited, Refused, Unavailable, Unclear, form_fields, host_fields
 from publisher.records import ID, text_of, time_of
-from publisher.run import Run
+from publisher.run import Quiet, Run
 from publisher.settings import GB, Settings
 
 log = logging.getLogger("cron")
@@ -144,7 +146,7 @@ def advance(run: Run, job: dict, steps: dict | None = None) -> None:
         except RateLimited as limit:
             run.store.limit(limit.until)
             following = None
-        except (Unavailable, NotConnected) as problem:
+        except (Unavailable, NotConnected, Quiet) as problem:
             log.warning("%s has to wait: %s", job["id"], problem)
             following = None
         if following is None:
@@ -272,7 +274,7 @@ def _jingle(run: Run, label: str | None) -> tuple[audio.Source | None, float]:
 
 
 def _measured(run: Run, job: dict) -> str:
-    """Makes the version for Mixcloud. An MP3 without changes is sent as it is."""
+    """Makes the version for Mixcloud, and the one for the archive. An MP3 without changes is used as it is."""
     if not job["attempts"]:
         _check_stop(run, job)
     record, settings, found = job["record"], run.settings, job["audio"]
@@ -283,20 +285,45 @@ def _measured(run: Run, job: dict) -> str:
     outro, outro_length = _jingle(run, record["edit"]["jingle_end"])
     if found["container"] == "mp3" and not (intro or outro) and found["start"] is None and found["end"] is None:
         path, length = source.path, found["length"]
+        neutral = path if settings.archive_handover and settings.archive_format == settings.mixcloud_format else None
     else:
         path = run.store.work / f"{job['id']}.mixcloud.{audio.ending(settings.mixcloud_format)}"
+        second = _archive_output(run, job) if settings.archive_handover else None
         try:
-            audio.render(source, found["start"], found["end"], intro, outro, audio.Output(path, settings.mixcloud_format))
-            length = audio.length_of(path)
+            _, neutral = audio.render(source, found["start"], found["end"], intro, outro, audio.Output(path, settings.mixcloud_format), second)
+            length = _checked_length(path, found["kept"] + intro_length + outro_length)
+            if neutral and neutral != path:
+                _checked_length(neutral, found["kept"])
         except audio.AudioError as problem:
             raise Failed("The show could not be processed.", f"Rendering failed: {problem}") from None
-        expected = found["kept"] + intro_length + outro_length
-        if abs(length - expected) > 1:
-            raise Failed("The show could not be processed.", f"The rendered file has {length:.1f} instead of {expected:.1f} seconds.")
         if path.stat().st_size > settings.max_file_gb * GB:
             raise Failed("The show is too large for Mixcloud.")
     job["send"] = {"path": str(path), "length": length, "intro": intro_length}
+    job["neutral"] = neutral and str(neutral)
     return "ready"
+
+
+def _checked_length(path: Path, expected: float) -> float:
+    length = audio.length_of(path)
+    if abs(length - expected) > 1:
+        raise audio.AudioError(f"the file has {length:.1f} instead of {expected:.1f} seconds")
+    return length
+
+
+def _archive_output(run: Run, job: dict) -> audio.Output:
+    archive_format = run.settings.archive_format
+    return audio.Output(run.store.work / f"{job['id']}.archive.{audio.ending(archive_format)}", archive_format)
+
+
+def _neutral(run: Run, job: dict) -> Path:
+    """The version without jingles. It is made here if the first pass did not make one."""
+    if not job.get("neutral"):
+        found, output = job["audio"], _archive_output(run, job)
+        audio.render(audio.Source(_audio(run, job), found["container"]), found["start"], found["end"], None, None, output)
+        _checked_length(output.path, found["kept"])
+        job["neutral"] = str(output.path)
+        run.store.save(run.store.work, job)
+    return Path(job["neutral"])
 
 
 def _cut(job: dict) -> dict:
@@ -332,20 +359,29 @@ def _ready(run: Run, job: dict) -> str | None:
     if until and run.now() < until:
         hold(run, job)
         return None
+    try:
+        run.check_night()
+    except Quiet:
+        run.change(record, "waiting", rate_limited=False)
+        run.store.save(run.store.work, job)
+        run.write_status(record)
+        raise
     run.change(record, "processing", rate_limited=False)
     run.write_status(record)
 
     def before() -> None:
         _check_stop(run, job)
+        run.check_night()
         job["attempts"].append(text_of(run.now()))
         job.update(step="sending", unclear=None, key=None)
         run.store.save(run.store.work, job)
 
     details = record["details"]
     fields = form_fields(record["name"], details["description"], details["tags"], shifted_tracks(details["tracklist"], _cut(job)))
+    hosts = host_fields(details.get("hosts", []))
     cover = run.store.work / job["id"] / record["cover"] if record["cover"] else None
     try:
-        job["key"] = run.mixcloud.upload(fields, Path(job["send"]["path"]), cover, before)
+        job["key"] = run.mixcloud.upload(fields + hosts, Path(job["send"]["path"]), cover, before)
     except RateLimited as limit:
         run.store.limit(limit.until)
         job["attempts"].pop()
@@ -354,6 +390,10 @@ def _ready(run: Run, job: dict) -> str | None:
         return None
     except Refused as problem:
         job["attempts"].pop()
+        # A username may be the reason, so a show with hosts can be sent again without them
+        if run.settings.archive_handover and not problem.is_about_account and not hosts:
+            job["refusal"] = str(problem)
+            return "refused"
         raise Failed(f"Mixcloud did not accept this show: {problem}") from None
     except Unclear as problem:
         log.warning("%s: the outcome is not clear: %s", job["id"], problem)
@@ -371,14 +411,15 @@ def hold(run: Run, job: dict) -> None:
 
 
 def _look(run: Run, job: dict) -> bool:
-    """Looks for the show on Mixcloud: by its key if there is one, then by name, length and time."""
+    """Looks for the show on Mixcloud: by the key of the upload if there is one, else by name. Length and time must fit."""
     name, length = job["record"]["name"], job["send"]["length"]
     known = {other["record"]["mixcloud_key"] for other in run.store.published()}
-    found = run.mixcloud.show(job["key"]) if job.get("key") else None
-    if found is None or not run.mixcloud.is_same(found, name, length):
-        found = run.mixcloud.find(name, length, time_of(job["attempts"][0]), known)
+    since = time_of(job["attempts"][0])
+    found = run.mixcloud.sent(job["key"], length, since) if job.get("key") else None
+    if found is None:
+        found = run.mixcloud.find(name, length, since, known)
     if found:
-        job["found"] = {"key": found["key"], "url": found["url"]}
+        job["found"] = {"key": found["key"], "url": found["url"], "hosts": found["hosts"]}
     return bool(found)
 
 
@@ -415,15 +456,108 @@ def _verify(run: Run, job: dict) -> str | None:
     return None
 
 
-def _verified(run: Run, job: dict) -> None:
+def tagged(asked: list[str], listed: list[str]) -> list[str]:
+    """The asked usernames that are in the list, as they were asked for."""
+    known = {name.casefold() for name in listed}
+    return [name for name in asked if name.casefold() in known]
+
+
+def _read_hosts(run: Run, key: str) -> list[str] | None:
+    """The hosts that Mixcloud shows, or None if they cannot be read."""
+    try:
+        return (run.mixcloud.show(key) or {}).get("hosts")
+    except RateLimited as limit:
+        run.store.limit(limit.until)
+    except Unavailable as problem:
+        log.warning("The hosts of %s cannot be read: %s", key, problem)
+    return None
+
+
+def note_hosts(run: Run, record: dict, listed: list[str] | None = None) -> None:
+    """Notes which of the asked hosts Mixcloud shows. Nothing here stops a show. listed: the hosts, if Mixcloud's answer had them."""
+    upload, asked = record["id"], record["details"].get("hosts", [])
+    if asked and listed is None:
+        listed = _read_hosts(run, record["mixcloud_key"])
+    record["hosts_tagged"] = tagged(asked, listed or [])
+    missing = ", ".join(name for name in asked if name not in record["hosts_tagged"])
+    run.solved(f"hosts-{upload}")
+    if missing:
+        problem = "Mixcloud did not tag these hosts" if listed is not None else "It could not be checked whether Mixcloud tagged these hosts"
+        run.alert(
+            f"hosts-{upload}",
+            f"\"{record['name']}\" is on Mixcloud. {problem}: {missing}\n"
+            f"Mixcloud tags only accounts that accepted the station's invitation (Hosts tab of the Mixcloud dashboard).\nID: {upload}",
+        )
+
+
+def _verified(run: Run, job: dict) -> str | None:
     record = job["record"]
     run.change(record, "published", places=["mixcloud"], url=job["found"]["url"], mixcloud_key=job["found"]["key"])
+    note_hosts(run, record, job["found"].get("hosts"))
     run.store.save(run.store.done, {
         "id": job["id"], "record": record, "published": text_of(run.now()), "cut": _cut(job),
     })
     run.write_status(record)
-    clear_work(run, job)
     log.info("%s: published", job["id"])
+    if run.settings.archive_handover:
+        return "archiving"
+    clear_work(run, job)
+    return None
+
+
+def _place(run: Run, job: dict, show: dict) -> bool:
+    """Places the version without jingles in the archive. After a failure the next run tries it again."""
+    try:
+        archive.place(run, show, _neutral(run, job))
+    except (OSError, Rejected, audio.AudioError) as problem:
+        run.alert(
+            f"archive-{job['id']}",
+            f"\"{show['record']['name']}\" is not in the restream archive yet: {problem}\nIt is tried again in every run.\nID: {job['id']}",
+        )
+        return False
+    run.solved(f"archive-{job['id']}")
+    return True
+
+
+def _archiving(run: Run, job: dict) -> None:
+    """The record in done/ counts, since the show can be corrected or deleted while this step waits."""
+    show = run.store.load(run.store.done, job["id"])
+    record = show["record"]
+    is_open = run.settings.archive_handover and record["places"] == ["mixcloud"]
+    if is_open:
+        is_placed = _place(run, job, show)
+        record["attention"] = None if is_placed else "archive_failed"
+    elif record["attention"] == "archive_failed":
+        record["attention"] = None
+    run.store.save(run.store.done, show)
+    run.write_status(record)
+    if is_open and not is_placed:
+        return
+    clear_work(run, job)
+    if is_open:
+        archive.check_space(run)
+
+
+def _refused(run: Run, job: dict) -> None:
+    """Mixcloud does not take this show. It is never sent again."""
+    record = job["record"]
+    show = run.store.load(run.store.done, job["id"])
+    if show is None and not run.settings.archive_handover:
+        raise Failed(f"Mixcloud did not accept this show: {job['refusal']}")
+    run.alert(
+        f"refused-{job['id']}",
+        f"\"{record['name']}\" is not on Mixcloud. It goes to the restream archive only.\nMixcloud's reason: {job['refusal']}\nID: {job['id']}",
+    )
+    if show is None:  # otherwise the run was interrupted after the show was noted
+        show = {"id": job["id"], "record": record, "published": text_of(run.now()), "cut": _cut(job)}
+        if not _place(run, job, show):
+            return
+        run.change(record, "published", notice="mixcloud_refused", reason=job["refusal"])
+        run.store.save(run.store.done, show)
+    run.write_status(show["record"])
+    archive.update_playlist(run)
+    clear_work(run, job)
+    archive.check_space(run)
 
 
 def clear_work(run: Run, job: dict) -> None:
@@ -435,7 +569,7 @@ def clear_work(run: Run, job: dict) -> None:
 
 def _remove_rendered(run: Run, job: dict) -> None:
     for name in os.listdir(run.store.work):
-        if name.startswith(f"{job['id']}.mixcloud."):
+        if name.startswith((f"{job['id']}.mixcloud.", f"{job['id']}.archive.")):
             files.remove(run.store.work / name)
 
 
@@ -476,9 +610,9 @@ def finish_withdrawal(run: Run, upload: str) -> None:
 
 STEPS = {
     "taken": _taken, "accepted": _accepted, "approval": _approval, "measured": _measured, "ready": _ready, "sending": _verify,
-    "sent": _verify, "verified": _verified, "failing": _failing, "withdrawing": _withdrawing,
+    "sent": _verify, "verified": _verified, "archiving": _archiving, "refused": _refused, "failing": _failing, "withdrawing": _withdrawing,
 }
-NOT_SENT = ("taken", "accepted", "approval", "measured", "ready")
+NOT_SENT = ("taken", "accepted", "approval", "measured", "ready", "refused")  # not on Mixcloud
 
 
 # Cleaning up

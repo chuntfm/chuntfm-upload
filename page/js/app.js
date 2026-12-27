@@ -3,7 +3,7 @@ import { $, announce, fill, isVisible, settings } from "./dom.js";
 import { clearErrors, focusOn, showErrors } from "./errors.js";
 import { loadSchedule, render, writeEditFields, writeFields } from "./form.js";
 import { initLogoEgg } from "./logo-egg.js";
-import { openCorrection, refreshOpen, renderList, renderShow } from "./shows.js";
+import { adoptShow, loadUploads, openCorrection, refreshOpen, renderList, renderShow } from "./shows.js";
 import { app, clientFor, saveDraft } from "./state.js";
 import * as store from "./store.js";
 import { setConfigLoader } from "./upload.js";
@@ -52,6 +52,7 @@ async function loadConfig(source) {
     renderList();
     renderShow();
     render();
+    loadUploads();
   }
   return "ok";
 }
@@ -72,6 +73,7 @@ async function boot(id = null) {
   if (!app.key) return showNoKey("You need the link that the station sent you.");
   app.client = app.createClient({ api: settings.api, key: app.key });
   let result = await loadConfig(app.client);
+  const isPersonal = result === "ok"; // the settings came with the stored key
   // The key of an edit link can be valid although the stored one is not.
   if (result === "invalid" && store.getUpload(id)?.key) result = await loadConfig(clientFor(store.getUpload(id)));
   if (result === "invalid") return showNoKey(id ? EDIT_LINK_INVALID : LINK_INVALID);
@@ -80,6 +82,7 @@ async function boot(id = null) {
     if (!store.getUpload(id).name) store.removeUpload(id); // it was only added by this link
     id = null;
   }
+  if (id) await adoptShow(id);
 
   const { draft } = app;
   const saved = id ? null : restorePlace();
@@ -96,7 +99,8 @@ async function boot(id = null) {
     fill($("link-note"), EDIT_LINK_INVALID);
     announce(EDIT_LINK_INVALID);
   }
-  refreshOpen();
+  if (isPersonal) loadUploads().then(refreshOpen);
+  else refreshOpen();
   const correct = id ?? (saved?.view === "correction" && saved.selected === app.place.selected ? saved.selected : null);
   if (correct && result === "ok") await openCorrection(correct);
 }
@@ -148,7 +152,7 @@ if (settings.demo) {
   $("demo-note").hidden = false;
 }
 store.whenBlocked(() => {
-  const text = "This browser blocks saved data. Your list will be gone when you close this page. Copy the edit link of each show first.";
+  const text = "This browser blocks saved data. Your draft will be gone when you close this page. Copy the edit link of a show if you may want to delete it later.";
   fill($("storage-note"), text);
   announce(text);
 });

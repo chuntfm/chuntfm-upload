@@ -4,7 +4,7 @@ import ast
 import json
 import re
 import stat
-from datetime import timedelta
+from datetime import time, timedelta
 from pathlib import Path
 
 import pytest
@@ -71,11 +71,36 @@ def test_example_settings():
 
 @pytest.mark.parametrize("line", [
     "UNKNOWN=1", "WORK_DIR=relative", "MIXCLOUD_API=http://example.org", "MIXCLOUD_API=ftp://127.0.0.1", "ARCHIVE_HANDOVER=yes",
-    "MIXCLOUD_FORMAT=mp3", "MIXCLOUD_FORMAT=wma:320", "MAX_HOURS=many",
+    "MIXCLOUD_FORMAT=mp3", "MIXCLOUD_FORMAT=wma:320", "MAX_HOURS=many", "ARCHIVE_DIR=relative", "QUIET_HOURS=02:40", "QUIET_HOURS=5:00-5:00",
+    "QUIET_HOURS=02:40-25:00",
 ])
 def test_wrong_settings(line):
     with pytest.raises(SystemExit):
         settings.parse(f"{(CRON / 'config.example.env').read_text()}\n{line}")
+
+
+HANDOVER = {
+    "ARCHIVE_HANDOVER": "true", "ARCHIVE_DIR": "/a", "ARCHIVE_LIST": "/l", "ADDITIONAL_PLAYLIST": "/p", "JINGLES_DIR": "/j",
+}
+
+
+def parse_handover(**changes):
+    lines = [f"{name}={value}" for name, value in {**HANDOVER, **changes}.items() if value is not None]
+    return settings.parse("\n".join([(CRON / "config.example.env").read_text(), *lines]))
+
+
+def test_settings_of_the_handover():
+    parsed = parse_handover(QUIET_HOURS="23:30-01:00")
+    assert parsed.archive_dir == Path("/a") and parsed.quiet_hours == (time(23, 30), time(1))
+    assert parse_handover().quiet_hours == (time(2, 40), time(5)) and parse_handover(QUIET_HOURS="").quiet_hours is None
+    for name in ("ARCHIVE_DIR", "ARCHIVE_LIST", "ADDITIONAL_PLAYLIST", "JINGLES_DIR"):
+        for value in ("", None):
+            with pytest.raises(SystemExit, match=name):
+                parse_handover(**{name: value})
+            assert not parse_handover(**{name: value, "ARCHIVE_HANDOVER": "false"}).archive_handover
+    for archive_format in ("aac:256", "flac"):
+        with pytest.raises(SystemExit, match="ARCHIVE_FORMAT"):
+            parse_handover(ARCHIVE_FORMAT=archive_format)
 
 
 # The same schema as the API
@@ -88,13 +113,26 @@ def api_classes() -> dict[str, dict[str, ast.AnnAssign]]:
     }
 
 
+PENDING = {"Details": "hosts", "Record": "hosts_tagged"}  # fields that the API does not have yet. They are compared as soon as it has them
+
+
+def check_hosts_of_the_api(node: ast.AnnAssign) -> None:
+    """Default, form and number of the usernames."""
+    text = "".join((PROJECT / f"api/station/{name}.py").read_text() for name in ("records", "forms", "hosts"))
+    assert ast.unparse(node.value) in ("[]", "Field(default_factory=list)") if node.target.id == "hosts" else node.value.value is None
+    assert records.USERNAME in text, "the pattern of a username"
+    assert re.search(rf"^MAX_HOSTS = {records.MAX_HOSTS}\b", text, re.MULTILINE), "MAX_HOSTS"
+
+
 @pytest.mark.parametrize(("name", "schema"), [
     ("Track", records.TRACK), ("Details", records.DETAILS), ("Edit", records.EDIT), ("Record", records.RECORD),
     ("Request", records.REQUEST), ("Decision", records.DECISION),
 ])
 def test_the_schema_is_the_one_of_the_api(name, schema):
     fields = api_classes()[name]
-    assert fields.keys() == schema.keys()
+    assert fields.keys() in (schema.keys(), schema.keys() - {PENDING.get(name)})
+    if PENDING.get(name) in fields:
+        check_hosts_of_the_api(fields[PENDING[name]])
     for field, node in fields.items():
         assert (node.value is None) == (schema[field][1] is records.REQUIRED), field
         accepts_none = "None" in ast.unparse(node.annotation)
@@ -137,14 +175,34 @@ def test_one_delete_request_with_one_caller():
     assert {name: text.count(".delete_show(") for name, text in code.items() if ".delete_show(" in text} == {"deletions.py": 1}
 
 
+def test_only_two_modules_touch_the_archive():
+    """Files of the archive are removed in deletions.py. archive.py removes its temporary files only. conftest.py watches this in every test."""
+    code = {path.name: code_without_comments(path) for path in SOURCES}
+    assert {name for name, text in code.items() if ".archive_dir" in text} == {"archive.py", "deletions.py"}
+    assert {name for name, text in code.items() if ".archive_list" in text or ".additional_playlist" in text} == {"archive.py"}
+    assert code["archive.py"].count("files.remove(temporary)") == 2
+    assert len(re.findall(r"\b(remove|unlink|rmtree)\(", code["archive.py"])) == 3  # the third one is in remove_leftovers
+    assert code["deletions.py"].count("files.remove(") == 1
+    assert all(".unlink(" not in text and "rmtree" not in text for name, text in code.items() if name != "files.py")
+
+
 def test_forbidden_words_and_calls():
     for path in SOURCES:
         code = code_without_comments(path)
-        assert not re.search(r"'(unpublish|unlisted|publish|publish_date|disable_comments|hide_stats|method|hosts-.*)'", code), path
+        assert not re.search(r"'(unpublish|unlisted|publish|publish_date|disable_comments|hide_stats|method)'", code), path
         assert "shell=" not in code and "os.system" not in code, path
 
 
-@pytest.mark.parametrize("name", ["publish", "unlisted", "hosts-0-username", "tags-5-tag", "sections-0-start", "name\r\n", "mp3"])
+def test_the_only_names_with_hosts():
+    """Two are the fields for Mixcloud, the third one is the name of an alert."""
+    found = {path.name: set(re.findall(r"hosts-[^'\"]*", code_without_comments(path))) for path in SOURCES}
+    assert {name: names for name, names in found.items() if names} == {
+        "mixcloud.py": {"hosts-[01]-username", "hosts-{index}-username", "hosts-0-username"},
+        "shows.py": {"hosts-{upload}"},
+    }
+
+
+@pytest.mark.parametrize("name", ["publish", "unlisted", "hosts-2-username", "hosts-00-username", "hosts-0-name", "tags-5-tag", "sections-0-start", "name\r\n", "mp3"])
 def test_the_client_refuses_other_fields(world, name):
     with pytest.raises(ValueError):
         Mixcloud(world.settings, world.clock).upload([(name, "x")], world.sounds.mp3, None, lambda: None)

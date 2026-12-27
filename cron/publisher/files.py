@@ -76,6 +76,18 @@ def write_json(path: Path, content, mode: int = 0o600) -> None:
     write(path, json.dumps(content, ensure_ascii=False, allow_nan=False, indent=1).encode("utf-8"), mode)
 
 
+def copy(source: Path, target: Path, mode: int) -> int:
+    """Copies a regular file to a new one. Returns the size."""
+    with open_file(source) as file:
+        descriptor = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, mode)
+        with os.fdopen(descriptor, "wb") as copied:
+            os.fchmod(descriptor, mode)
+            shutil.copyfileobj(file, copied, 1 << 20)
+            copied.flush()
+            os.fsync(descriptor)
+            return copied.tell()
+
+
 def move(source: Path, target: Path) -> None:
     os.rename(source, target)
 
@@ -96,6 +108,14 @@ def remove_folder(path: Path) -> None:
 def is_folder(path: Path) -> bool:
     try:
         return stat.S_ISDIR(os.lstat(path).st_mode)
+    except FileNotFoundError:
+        return False
+
+
+def is_file(path: Path) -> bool:
+    """Whether there is a regular file. A link is none."""
+    try:
+        return stat.S_ISREG(os.lstat(path).st_mode)
     except FileNotFoundError:
         return False
 

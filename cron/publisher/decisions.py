@@ -73,7 +73,7 @@ def _checked(run: Run, request: dict, path, secret: bytes) -> dict:
         raise Rejected("this request was already decided")
     return {
         "number": number, "kind": request["kind"], "upload": request["upload"], "decision": decision["decision"],
-        "reason": records.clean_reason(decision["reason"]), "mixcloud_key": key,
+        "reason": records.clean_reason(decision["reason"]), "mixcloud_key": key, "places": places,
         "signature": decision["signature"],
     }
 
@@ -129,10 +129,10 @@ def _is_moving(run: Run, upload: str) -> bool:
 
 
 def _withdraw(run: Run, request: dict) -> None:
-    """Never deletes anything on Mixcloud."""
+    """Never deletes anything on Mixcloud or in the archive."""
     upload, store = request["upload"], run.store
     log.info("Request %s: withdrawal of %s", request["number"], upload)
-    if job := store.load(store.work, upload):
+    if (job := store.load(store.work, upload)) and job["step"] != "archiving":
         if job.get("type") == "edit":
             run.finish_request(request["number"])
             return
@@ -143,7 +143,7 @@ def _withdraw(run: Run, request: dict) -> None:
         return  # otherwise it has to be clear first whether the show is on Mixcloud
     if job := store.load(store.done, upload):
         if job["record"]["state"] == "published":
-            run.change(job["record"], "published", notice="withdrawn_too_late")
+            run.change(job["record"], "published", notice="withdrawn_too_late", attention=job["record"]["attention"])
             store.save(store.done, job)
             run.write_status(job["record"])
         run.finish_request(request["number"])

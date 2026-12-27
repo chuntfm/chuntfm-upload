@@ -57,6 +57,7 @@ class MockMixcloud:
 
     def __init__(self, user: str, token: str | None = None, clock=lambda: datetime.now(timezone.utc), port: int = 0):
         self.user, self.token, self.clock = user, token, clock
+        self.rename = None  # a function that changes the name of an upload, as Mixcloud does
         self.uploads: list[str] = []
         self.edits: list[str] = []
         self.deletes: list[str] = []
@@ -68,6 +69,11 @@ class MockMixcloud:
         self.retry_after = 600
         self.settle = 0  # seconds until a new show is listed. Until then its address answers without the usual fields,
         # and another upload replaces it, as seen on the real service.
+        self.accepted: set[str] = set()  # the usernames that can be tagged as hosts, as Mixcloud writes them
+        self.refuses_hosts = False  # whether a correction with another username is refused. Otherwise only its hosts are ignored
+        self.reports_hosts = True  # whether a show has the key hosts
+        self.lists_hosts = True  # the same for the list of shows
+        self.slug = None  # the slug of the next show, percent-encoded as in a key
         self.on_upload = lambda: None  # called when an upload arrives
         self.stopping = threading.Event()
         mock = self
@@ -145,12 +151,12 @@ class MockMixcloud:
             query = parse_qs(path.query)
             first, count = int(query.get("offset", ["0"])[0]), int(query.get("limit", ["20"])[0])
             newest = sorted(self.visible(), key=lambda show: show["created"], reverse=True)
-            return self.answer(handler, 200, {"data": [self.describe(show) for show in newest[first:first + count]], "paging": {}})
+            return self.answer(handler, 200, {"data": [self.describe(show, self.lists_hosts) for show in newest[first:first + count]], "paging": {}})
         if handler.command == "GET":
             for show in self.shows:
-                if show["key"] == unquote(path.path) and show["visible"] <= self.clock():
+                if unquote(show["key"]) == unquote(path.path) and show["visible"] <= self.clock():
                     return self.answer(handler, 200, self.describe(show))
-                if show["key"] == unquote(path.path) and show.get("settling"):
+                if unquote(show["key"]) == unquote(path.path) and show.get("settling"):
                     return self.answer(handler, 200, {"url": f"https://www.mixcloud.com{show['key']}"})
         return self.answer(handler, 404, {"error": {"type": "NotFound", "message": "Not found"}})
 
@@ -180,24 +186,38 @@ class MockMixcloud:
         handler.close_connection = True
         handler.connection.shutdown(socket.SHUT_RDWR)
 
-    def describe(self, show: dict) -> dict:
+    def describe(self, show: dict, has_hosts: bool = True) -> dict:
         found = {
             "key": show["key"], "name": show["name"], "url": f"https://www.mixcloud.com{show['key']}",
             "created_time": show["created"].strftime("%Y-%m-%dT%H:%M:%SZ"),
         }
+        if self.reports_hosts and has_hosts:
+            found["hosts"] = [{"username": name} for name in show["hosts"]]
         return {**found, "audio_length": show["length"]} if self.reports_length else found
 
     def add(self, name: str, length: int, created: datetime | None = None, visible: datetime | None = None) -> str:
         """Adds a show, also for tests that put one there by hand. Returns its key."""
-        base = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+        base = self.slug if self.slug is not None else re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+        self.slug = None
         taken = {show["key"] for show in self.shows}
         slug = next(slug for slug in (base, *(f"{base}-{number}" for number in range(2, 999))) if f"/{self.user}/{slug}/" not in taken)
         created = created or self.clock()
         self.shows.append({
             "key": f"/{self.user}/{slug}/", "name": name, "length": length, "created": created, "visible": visible or created,
-            "description": "", "tags": [], "sections": [], "picture": None,
+            "description": "", "tags": [], "sections": [], "picture": None, "hosts": [],
         })
         return f"/{self.user}/{slug}/"
+
+    def tag(self, show: dict, seen: Seen, is_edit: bool) -> bool:
+        """Usernames that are not accepted are ignored in an upload. In a correction one of them stops all changes of hosts."""
+        sent = [value for name, value in sorted(seen.fields.items()) if re.fullmatch(r"hosts-[01]-username", name)]
+        known = {name.lower(): name for name in self.accepted}
+        found = [known[name.lower()] for name in sent if name.lower() in known]
+        if is_edit and len(found) < len([name for name in sent if name]):
+            return False
+        if sent:
+            show["hosts"] = found
+        return True
 
     @staticmethod
     def change(show: dict, seen: Seen) -> None:
@@ -240,6 +260,9 @@ class MockMixcloud:
         self.shows[-1]["settling"] = bool(self.settle) and how != "late"
         self.shows[-1]["sha256"] = hashlib.sha256(seen.files["mp3"]).hexdigest()
         self.change(self.shows[-1], seen)
+        if self.rename:
+            self.shows[-1]["name"] = self.rename(self.shows[-1]["name"])
+        self.tag(self.shows[-1], seen, is_edit=False)
         if how == "500_stored":
             return self.answer(handler, 502, {})
         if how == "answer_lost":
@@ -259,9 +282,11 @@ class MockMixcloud:
             return self.answer(handler, 200, {"result": {"success": False, "message": "The name\nis not valid"}})
         if how == "500":
             return self.answer(handler, 500, {})
-        found = [show for show in self.shows if show["key"] == key]
+        found = [show for show in self.shows if unquote(show["key"]) == key]
         if not found:
             return self.answer(handler, 404, {"error": {"type": "NotFound", "message": "Not found"}})
+        if not self.tag(found[0], seen, is_edit=True) and self.refuses_hosts:
+            return self.answer(handler, 400, {"error": {"type": "Error", "message": "A host is not valid"}})
         self.change(found[0], seen)
         if how == "500_done":
             return self.answer(handler, 500, {})
@@ -277,7 +302,7 @@ class MockMixcloud:
             return self.answer(handler, 400, {"error": {"type": "Error", "message": "This show is locked"}})
         if how == "500":
             return self.answer(handler, 500, {})
-        found = [show for show in self.shows if show["key"] == key]
+        found = [show for show in self.shows if unquote(show["key"]) == key]
         if not found:
             return self.answer(handler, 404, {"error": {"type": "NotFound", "message": "Not found"}})
         self.shows.remove(found[0])

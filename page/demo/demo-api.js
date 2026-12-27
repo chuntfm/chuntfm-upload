@@ -1,5 +1,5 @@
 // Demo client: same interface as js/api.js, without a server.
-import { ApiError } from "../js/api.js";
+import { ApiError, handleOf, isHandle } from "../js/api.js";
 import { publishedName } from "../js/naming.js";
 
 const PREFIX = "chunt-upload-demo:";
@@ -15,6 +15,22 @@ function load(id) {
   const text = localStorage.getItem(PREFIX + id);
   if (!text) throw new ApiError(404, "not_found", "This upload is not known.");
   return JSON.parse(text);
+}
+
+const allItems = () => Object.keys(localStorage).filter((name) => name.startsWith(PREFIX))
+  .map((name) => JSON.parse(localStorage.getItem(name)));
+
+// Finds the ID that belongs to a handle. Everything else stays as it is.
+async function idOf(name) {
+  if (!isHandle(name)) return name;
+  for (const { id } of allItems()) if (await handleOf(id) === name) return id;
+  return name;
+}
+
+// The answer for a browser that does not know the ID of the show
+async function withoutIds({ id, correction, ...answer }) {
+  const { state, reason, notice } = correction ?? {};
+  return { handle: await handleOf(id), ...answer, correction: correction && { state, reason, notice } };
 }
 
 function newId() {
@@ -116,8 +132,7 @@ export function createClient() {
     async createUpload(body) {
       await pause(200);
       // The same reference means the same upload.
-      const known = Object.keys(localStorage).filter((name) => name.startsWith(PREFIX))
-        .map((name) => JSON.parse(localStorage.getItem(name))).find(({ reference }) => reference === body.reference);
+      const known = allItems().find(({ reference }) => reference === body.reference);
       const id = known?.id ?? newId();
       if (!known) {
         save({
@@ -159,13 +174,21 @@ export function createClient() {
       save(item);
       return { state: item.approval && !fast ? "approval" : "waiting" };
     },
-    async status(id) {
+    // All shows of this browser, newest first. Corrections are not listed.
+    async uploads() {
+      const items = allItems();
+      const jobs = items.flatMap((item) => item.jobs ?? []);
+      const shows = items.filter(({ id }) => !jobs.includes(id)).sort((a, b) => (b.finished ?? Date.now()) - (a.finished ?? Date.now()));
+      return { uploads: await Promise.all(shows.map(({ id }) => this.status(id).then(withoutIds))) };
+    },
+    async status(name) {
       await pause(100);
+      const id = await idOf(name);
       const item = load(id);
       const { station } = await config();
       const { state, places = [], notice = null, reason = null } = statusOf(item);
       const details = detailsOf(item);
-      return {
+      const answer = {
         id,
         state,
         size: item.size ?? 0,
@@ -177,10 +200,11 @@ export function createClient() {
         correction: correctionOf(item),
         details
       };
+      return name === id ? answer : withoutIds(answer);
     },
-    async edit(id, body) {
+    async edit(name, body) {
       await pause(200);
-      const item = load(id);
+      const item = load(await idOf(name));
       const { state, places } = statusOf(item);
       if (state !== "published") throw new ApiError(422, "validation", "Only published shows can be corrected.");
       if (!places.includes("mixcloud")) throw new ApiError(410, "gone", "This show is no longer on Mixcloud.");

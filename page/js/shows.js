@@ -1,9 +1,10 @@
 // The list of shows on the left, the selected show in the middle, and corrections.
+import { handleOf, isHandle } from "./api.js";
 import { $, announce, explain, fill, fillRows, plural, settings } from "./dom.js";
 import { clearErrors, showApiError, showErrors } from "./errors.js";
 import { copyFiles, detailErrors, fieldsFromDetails, fillDate, readDetails, readFields, writeFields } from "./form.js";
 import { cleanShow } from "./naming.js";
-import { isLeaving, panelFits, removalText, renderRemoval } from "./remove.js";
+import { isGone, isLeaving, panelFits, removalText, renderRemoval } from "./remove.js";
 import { app, clientFor, saveDraft } from "./state.js";
 import * as store from "./store.js";
 import { go, rescueFocus, resettle, select, setTitle } from "./views.js";
@@ -222,7 +223,7 @@ export function renderShow() {
   part(".edit").hidden = !look.edit || isCorrecting || !app.config.allow_edits;
   part(".refresh").hidden = !(isOpen(state) || (state === "published" && isCorrecting));
   const isFinal = ["failed", "deleting", "deleted", "withdrawn"].includes(state) || (state === "published" && !look.edit);
-  part(".edit-link").hidden = isFinal || !app.config.allow_edits;
+  part(".edit-link").hidden = isFinal || isHandle(selected) || !app.config.allow_edits;
   part(".buttons").hidden = [...part(".buttons").children].every((element) => element.hidden);
   const hasDetails = ["published", "requested"].includes(state);
   const shown = hasDetails && details.get(selected);
@@ -244,12 +245,25 @@ function sayShow(id, text) {
   announce(text);
 }
 
-// Stores the answer of the server. A published show that is in no place any more is a deleted one.
-function saveAnswer(id, answer, job) {
+// A published show that is in no place any more is a deleted one.
+const stateOf = ({ state, places }) => (state === "published" && places?.length === 0 ? "deleted" : state);
+
+// Stores the answer of the server. A new entry gets the given position in the list.
+function saveAnswer(id, answer, job, position) {
   const { name, url, reason, places, notice } = answer;
-  const state = answer.state === "published" && places?.length === 0 ? "deleted" : answer.state;
-  store.saveUpload(id, { state, name: name ?? store.getUpload(id).name, url, reason, places, notice, job });
+  store.saveUpload(id, { state: stateOf(answer), name: name ?? store.getUpload(id).name, url, reason, places, notice, job }, position);
   details.set(id, answer.details ?? {});
+}
+
+const hasChanged = (before, now) => describeShow(now).word !== describeShow(before).word ||
+  (now.notice ?? null) !== (before.notice ?? null) || now.job?.state !== before.job?.state;
+
+const correctionText = ({ state, job }) => (job && state === "published" ? ` ${explainCorrection(job)}` : "");
+
+// What is announced after the state of a show has changed by itself
+function changeText(entry) {
+  const text = explainShow(entry);
+  return `${entry.name ?? "Show"}: ${describeShow(entry).word}.${text && ` ${text}`}${correctionText(entry)}`;
 }
 
 const lowerFirst = (text) => text.charAt(0).toLowerCase() + text.slice(1);
@@ -294,17 +308,17 @@ async function askStatus(id, byHand) {
     saveAnswer(id, answer, job);
     const saved = store.getUpload(id);
     const { word } = describeShow(saved);
-    const changed = word !== describeShow(entry).word || (saved.notice ?? null) !== (entry.notice ?? null) || job?.state !== entry.job?.state;
+    const changed = hasChanged(entry, saved);
     if (changed && isShown(id)) fill(part(".message"), "");
     const closed = updateShown(id);
-    const correction = job && saved.state === "published" ? ` ${explainCorrection(job)}` : "";
+    const correction = correctionText(saved);
     const text = explainShow(saved);
     if (closed) announce(`${closed}${text && ` ${text}`}`);
     else if (byHand && !changed) sayShow(id, `Status checked. Still ${lowerFirst(word)}.${correction}`);
     else if (byHand) {
       sayShow(id, `Status checked. ${word}.`);
       announce(`Status checked. ${word}.${text && ` ${text}`}${correction}`);
-    } else if (changed) announce(`${saved.name ?? "Show"}: ${word}.${text && ` ${text}`}${correction}`);
+    } else if (changed) announce(changeText(saved));
   } catch (error) {
     if (store.getUpload(id)?.cancelled && error.code === "not_found") return forgetCancelled(id);
     if (byHand) sayShow(id, `The status could not be checked. ${explain(error)}`);
@@ -314,6 +328,61 @@ async function askStatus(id, byHand) {
 function forgetCancelled(id) {
   store.removeUpload(id);
   resettle();
+}
+
+const idOf = new Map(); // the ID of each handle, for the shows whose ID this browser has
+
+const missingIds = () => [...store.getUploads().map(({ id }) => id), store.read("pending")?.id]
+  .filter((id) => id && !isHandle(id) && ![...idOf.values()].includes(id));
+
+async function learnHandles() {
+  for (let ids; (ids = missingIds()).length;) await Promise.all(ids.map(async (id) => idOf.set(await handleOf(id), id)));
+}
+
+// The show of an edit link may be in the list by its handle. Then its entry gets the ID.
+export async function adoptShow(id) {
+  const handle = await handleOf(id);
+  const listed = store.getUpload(handle);
+  if (!listed) return;
+  store.saveUpload(id, { ...listed, ...store.getUpload(id) });
+  store.removeUpload(handle);
+  const { corrections: unsent } = app.draft;
+  if (unsent[handle]) unsent[id] ??= unsent[handle];
+  delete unsent[handle];
+  saveDraft();
+}
+
+// Merges the shows that the server lists for the personal link into the stored list. If the request fails, the list stays
+// as it is. Unfinished uploads are left out, and so are shows that are gone and that this browser does not know.
+// The entry of a show whose ID is not known here has the handle as its id.
+export async function loadUploads() {
+  await learnHandles();
+  const before = new Map(store.getUploads().map((entry) => [entry.id, JSON.stringify(entry)]));
+  const answer = await app.client.uploads().catch(() => null);
+  if (!answer) return;
+  await learnHandles();
+  const changes = [];
+  let position = 0; // new shows go below the show that is listed before them
+  for (const show of answer.uploads) {
+    if (show.state === "uploading") continue;
+    const id = idOf.get(show.handle) ?? show.handle;
+    const uploads = store.getUploads();
+    const index = uploads.findIndex((entry) => entry.id === id);
+    const entry = uploads[index];
+    if (entry) position = index;
+    else if (id !== show.handle || isGone(stateOf(show))) continue; // for example an upload that is not finished here
+    // An entry that was changed or removed while the answer was on its way is newer than the answer.
+    if ((entry && JSON.stringify(entry)) === before.get(id)) {
+      saveAnswer(id, show, show.correction ?? undefined, position);
+      if (entry && hasChanged(entry, store.getUpload(id))) {
+        changes.push(changeText(store.getUpload(id)));
+        if (isShown(id)) fill(part(".message"), "");
+      }
+    } else if (!entry) continue;
+    position += 1;
+  }
+  const text = [updateShown(app.place.selected), ...changes].filter(Boolean).join(" ");
+  if (text) announce(text);
 }
 
 export function refreshOpen() {

@@ -296,7 +296,7 @@ test("a browser that blocks saved data is told once", async ({ page }) => {
       .observe(document.getElementById("live"), { childList: true }), { once: true });
   });
   await openPage(page);
-  const text = "This browser blocks saved data. Your list will be gone when you close this page. Copy the edit link of each show first.";
+  const text = "This browser blocks saved data. Your draft will be gone when you close this page. Copy the edit link of a show if you may want to delete it later.";
   await expect(page.locator("#storage-note")).toHaveText(text);
   await expect(live(page)).toHaveText(text);
   await upload(page);

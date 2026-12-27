@@ -15,7 +15,7 @@ from urllib.parse import quote, urlsplit
 from publisher import files, records
 from publisher.settings import Settings
 
-FIELD = re.compile(r"name|description|tags-[0-4]-tag|sections-[0-9]+-(artist|song|start_time)")
+FIELD = re.compile(r"name|description|tags-[0-4]-tag|sections-[0-9]+-(artist|song|start_time)|hosts-[01]-username")
 BLOCK = 256 * 1024
 MAX_ANSWER = 10_000_000
 PAGE, PAGES = 100, 10  # shows that are read when the account is searched
@@ -38,6 +38,15 @@ class Unavailable(Exception):
 
 class Refused(Exception):
     """Mixcloud refused the request. The message is Mixcloud's."""
+
+    def __init__(self, message: str, status: int):
+        super().__init__(message)
+        self.status = status
+
+    @property
+    def is_about_account(self) -> bool:
+        """The login or its rights were refused, not the show."""
+        return self.status in (401, 403)
 
 
 class Gone(Exception):
@@ -76,8 +85,22 @@ def edit_fields(name: str, description: str, tags: list[str], tracks: list[dict]
     return found
 
 
+def host_fields(hosts: list[str]) -> list[tuple[str, str]]:
+    """The fields that tag accounts as hosts of a show."""
+    return [(f"hosts-{index}-username", name) for index, name in enumerate(hosts)]
+
+
+def changed_host_fields(hosts: list[str], earlier: list[str]) -> list[tuple[str, str]]:
+    """The host fields of a correction, none if the hosts are the same. They replace all hosts, and one empty field removes all."""
+    if {name.casefold() for name in hosts} == {name.casefold() for name in earlier}:
+        return []
+    return host_fields(hosts) or [("hosts-0-username", "")]
+
+
 def _same_name(one: str, other: str) -> bool:
-    return " ".join(one.split()) == " ".join(other.split())
+    """Compares letters and digits only. Mixcloud changes names, for example the case of the first letter."""
+    plain = [re.sub(r"[\W_]+", "", name).casefold() for name in (one, other)]
+    return plain[0] == plain[1] if plain[0] else one.split() == other.split()
 
 
 class Mixcloud:
@@ -186,10 +209,13 @@ class Mixcloud:
         except (KeyError, TypeError, ValueError, AttributeError):
             raise Unavailable("the description of a show is not as expected") from None
         url = data.get("url")
+        hosts = data.get("hosts")
         is_address = isinstance(url, str) and re.fullmatch(r"https://\S+", url) and len(url) <= 1000
         return {
             "key": key, "name": name, "created": created, "url": url if is_address else f"https://www.mixcloud.com{key}",
             "length": length if type(length) in (int, float) and length > 0 else None,
+            "hosts": [host["username"] for host in hosts if isinstance(host, dict) and isinstance(host.get("username"), str)]
+            if isinstance(hosts, list) else None,
         }
 
     def _is_own(self, key) -> bool:
@@ -207,8 +233,15 @@ class Mixcloud:
         return None if body is None else self._read_show(body)
 
     @staticmethod
-    def is_same(show: dict, name: str, seconds: float) -> bool:
-        return _same_name(show["name"], name) and (show["length"] is None or abs(show["length"] - seconds) <= SAME_LENGTH)
+    def _fits(show: dict, seconds: float, since: datetime) -> bool:
+        """Whether a show has this length and was created since a time."""
+        has_length = show["length"] is None or abs(show["length"] - seconds) <= SAME_LENGTH
+        return has_length and show["created"] >= since - CLOCKS
+
+    def sent(self, key: str, seconds: float, since: datetime) -> dict | None:
+        """The show under the key that Mixcloud gave for an upload. Its name is not compared, Mixcloud may have changed it."""
+        show = self.show(key)
+        return show if show and self._fits(show, seconds, since) else None
 
     def find(self, name: str, seconds: float, since: datetime, known: set[str]) -> dict | None:
         """Looks on the account for a show with this name and length that was created since a time. known: keys of other shows."""
@@ -219,7 +252,7 @@ class Mixcloud:
             shows = [self._read_show(item) for item in body["data"]]
             recent = [show for show in shows if show["created"] >= since - CLOCKS]
             for show in recent:
-                if show["key"] not in known and self.is_same(show, name, seconds):
+                if show["key"] not in known and self._fits(show, seconds, since) and _same_name(show["name"], name):
                     return show
             if not recent or len(shows) < PAGE:
                 return None
@@ -301,7 +334,7 @@ class Mixcloud:
         if 200 <= status < 300 and "error" not in body and result.get("success") is not False:
             return
         if 200 <= status < 300 or 400 <= status < 500:
-            raise Refused(self._problem(status, {"error": body.get("error") or result.get("message")}))
+            raise Refused(self._problem(status, {"error": body.get("error") or result.get("message")}), status)
         raise Unclear(f"error {status}")
 
     # Deleting

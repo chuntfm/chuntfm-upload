@@ -13,7 +13,7 @@ from datetime import timedelta
 
 from publisher import records, shows
 from publisher.files import Rejected
-from publisher.mixcloud import Gone, RateLimited, Refused, Unclear, edit_fields
+from publisher.mixcloud import Gone, RateLimited, Refused, Unclear, changed_host_fields, edit_fields, host_fields
 from publisher.records import text_of, time_of
 from publisher.run import Run
 from publisher.shows import Failed
@@ -81,9 +81,23 @@ def _ready(run: Run, job: dict) -> str | None:
     fields = edit_fields(
         record["name"], details["description"], details["tags"], tracks, had_tags=bool(earlier["tags"]), had_tracks=bool(earlier["tracklist"]),
     )
+    hosts = changed_host_fields(details.get("hosts", []), earlier.get("hosts", []))
+    asked = details.get("hosts", [])
+    if not hosts and len(show["record"].get("hosts_tagged") or []) < len(asked):
+        hosts = host_fields(asked)  # an invitation may have been accepted since
     cover = run.store.work / job["id"] / record["cover"] if record["new_cover"] else None
+    key = show["record"]["mixcloud_key"]
     try:
-        run.mixcloud.edit_show(show["record"]["mixcloud_key"], fields, cover, before)
+        try:
+            run.mixcloud.edit_show(key, fields + hosts, cover, before)
+        except Refused as problem:
+            if not hosts:
+                raise
+            # A username may be the reason, so the other changes are sent without the hosts
+            log.warning("%s is sent again without hosts: %s", job["id"], problem)
+            job["attempts"].pop()
+            run.store.save(run.store.work, job)
+            run.mixcloud.edit_show(key, fields, cover, before)
     except RateLimited as limit:
         run.store.limit(limit.until)
         job["attempts"].pop()
@@ -101,14 +115,19 @@ def _ready(run: Run, job: dict) -> str | None:
             ) from None
         log.warning("%s is sent again in the next run: %s", job["id"], problem)
         return None
+    job["has_hosts"] = bool(hosts)
     return "sent"
 
 
 def _sent(run: Run, job: dict) -> None:
-    """Takes name and details over into the records of the show. Nothing else in them changes."""
+    """Takes name and details over into the records of the show, and looks at the hosts if they were sent. Nothing else in them changes."""
     record = job["record"]
     show = run.store.load(run.store.done, record["upload"])
     show["record"].update(name=record["name"], details=record["details"])
+    if job.get("has_hosts"):
+        shows.note_hosts(run, show["record"])
+    elif show["record"].get("hosts_tagged"):  # the same hosts, but they can be written in another way
+        show["record"]["hosts_tagged"] = shows.tagged(record["details"].get("hosts", []), show["record"]["hosts_tagged"])
     run.store.save(run.store.done, show)
     run.write_status(show["record"])
     run.change(record, "published")

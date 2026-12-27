@@ -4,10 +4,12 @@ import hashlib
 import json
 import os
 import stat
+from datetime import timedelta
 
 import pytest
 from conftest import PNG, seconds_of, tones_in
 from publisher import shows
+from publisher.mixcloud import Mixcloud
 
 
 def sent_file(world, folder, index=0):
@@ -41,7 +43,7 @@ def test_status_keeps_what_the_api_wrote(world):
     world.run()
     after = world.status(upload)
     changed = {name for name in before if before[name] != after[name]}
-    assert changed == {"state", "since", "length", "url", "mixcloud_key", "places"}
+    assert changed == {"state", "since", "length", "url", "mixcloud_key", "places", "hosts_tagged"}
 
 
 def test_cut_and_tracklist(world, tmp_path):
@@ -147,11 +149,11 @@ def test_files_appear_in_one_step(world, monkeypatch):
 def test_cron_json(world):
     world.run()
     assert json.loads((world.upload_dir / "status/cron.json").read_text()) == {"last_run": "2026-12-26T12:20:00Z", "manages_archive": False}
-    world.configure(archive_handover=True)
+    world.hand_over()
     upload = world.upload()
     world.run()
     assert json.loads((world.upload_dir / "status/cron.json").read_text())["manages_archive"] is True
-    assert world.status(upload)["places"] == ["mixcloud"]
+    assert world.status(upload)["places"] == ["mixcloud", "archive"]
 
 
 def test_audio_is_deleted_only_after_verification(world):
@@ -233,3 +235,49 @@ def test_a_run_goes_on_if_a_sent_show_does_not_appear(world):
     world.run()
     assert world.status(missing)["state"] == "processing" and world.status(following)["state"] == "published"
     assert 90 <= (times[1] - times[0]).total_seconds() < 120 and len(world.mock.sent()) == 2
+
+
+def capital(name: str) -> str:
+    return name[:1].upper() + name[1:]
+
+
+@pytest.mark.parametrize("how", ["ok", "no_key", "answer_lost"])
+def test_mixcloud_writes_the_name_with_a_capital_letter(world, how):
+    world.mock.rename, world.mock.uploads = capital, [how]
+    upload = world.upload(show="winter walk")
+    for _ in range(3):
+        world.run()
+    status = world.status(upload)
+    assert status["state"] == "published" and status["name"].startswith("winter walk") and len(world.mock.sent()) == 1
+    assert world.mock.shows[0]["name"].startswith("Winter walk")
+
+
+def test_a_show_with_a_key_is_known_whatever_its_name(world):
+    world.mock.rename = lambda name: "Another name"
+    upload = world.upload()
+    world.run()
+    status = world.status(upload)
+    assert status["state"] == "published" and status["mixcloud_key"] == world.mock.shows[0]["key"] and len(world.mock.sent()) == 1
+
+
+def test_without_a_key_only_signs_may_differ_in_the_name(world):
+    world.mock.rename = lambda name: name.replace("@", "at") if name.startswith("Fog") else name.replace(" @ ", "  -  ").upper()
+    world.mock.uploads = ["no_key", "no_key"]
+    other = world.upload()
+    upload = world.upload(show="Second", finished="2026-12-26T11:00:00Z")
+    for _ in range(3):
+        world.run()
+    assert world.status(upload)["state"] == "published" and world.status(other)["state"] == "processing"
+    assert len(world.mock.sent()) == 2
+
+
+@pytest.mark.parametrize("what", ["length", "created"])
+def test_a_key_of_another_show_is_not_trusted(world, monkeypatch, what):
+    first = world.published(show="First")
+    older = world.mock.add("Old", 60, created=world.clock() - timedelta(hours=2))
+    longer = world.mock.add("Long", 500)
+    wrong = {"length": longer, "created": older}[what]
+    monkeypatch.setattr(Mixcloud, "upload", lambda self, fields, audio, picture, before: before() or wrong)
+    upload = world.upload(show="Second", finished="2026-12-26T11:00:00Z")
+    world.run()
+    assert world.status(upload)["state"] == "processing" and world.status(first)["state"] == "published"

@@ -3,7 +3,7 @@
 import logging
 import time
 from collections.abc import Callable
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 from publisher import files, records
 from publisher.files import Rejected
@@ -17,6 +17,10 @@ KEEP_ALERTS = timedelta(days=30)
 SHARED = 0o660
 
 
+class Quiet(Exception):
+    """Nothing is sent or placed in the archive at this time of the day."""
+
+
 class Run:
     def __init__(self, settings: Settings, clock: Callable[[], datetime], pause: Callable[[float], None] = time.sleep):
         self.settings = settings
@@ -25,6 +29,15 @@ class Run:
         self.store = Store(settings)
         self.mixcloud = Mixcloud(settings, clock)
         self.folder = settings.upload_dir
+
+    def check_night(self) -> None:
+        """Raises Quiet inside QUIET_HOURS. The hours count only while this system manages the archive."""
+        if not self.settings.archive_handover or not self.settings.quiet_hours:
+            return
+        (start, end), now = self.settings.quiet_hours, self.now().astimezone(timezone.utc).time()
+        is_inside = start <= now < end if start < end else now >= start or now < end
+        if is_inside:
+            raise Quiet("night window")
 
     # Alerts
 

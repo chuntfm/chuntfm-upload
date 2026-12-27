@@ -100,6 +100,10 @@ class Folder:
         entries = await self.remote.listing(folder)
         return [entry.name.removesuffix(".json") for entry in entries if re.fullmatch(rf"{pattern}\.json", entry.name)]
 
+    async def ids(self) -> list[str]:
+        """The IDs of all shows and corrections."""
+        return await self._names("/status", ID)
+
     async def _records(self, names: list[str]) -> list[Record]:
         return [record for name, record in (await self._load_all("/status", names, Record)).items() if record.id == name]
 
@@ -114,7 +118,7 @@ class Folder:
         """Reads all shows and corrections, or only one of them."""
         async def records() -> list[Record]:
             if upload is None:
-                return await self._records(await self._names("/status", ID))
+                return await self._records(await self.ids())
             return [record] if (record := await self.record(upload)) else []
 
         async def numbered(folder: str, model: type[Stored]) -> dict[int, Stored]:
@@ -131,7 +135,7 @@ class Folder:
 
     async def corrections(self, upload: str) -> list[Record]:
         """All corrections of a show, also unfinished ones."""
-        names = await self._names("/status", ID)
+        names = await self.ids()
         for record in await self._records([name for name in names if name not in self.parents]):
             self.parents[record.id] = record.upload
         return await self._records([name for name in names if self.parents.get(name) == upload])

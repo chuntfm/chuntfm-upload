@@ -3,6 +3,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -19,8 +20,8 @@ VECTORS = json.loads((PROJECT / "tests/fixtures/admin-vectors.json").read_text(e
 SECRET = VECTORS[0]["approval_secret"]
 TOKEN = "test-token-that-must-not-leak"
 USER = "example-account"
-FORBIDDEN = re.compile(r"unpublish|unlisted|publish|publish_date|hosts-.*|disable_comments|hide_stats|method")
-ALLOWED = re.compile(r"mp3|name|picture|description|tags-[0-4]-tag|sections-\d+-(artist|song|start_time)")
+FORBIDDEN = re.compile(r"unpublish|unlisted|publish|publish_date|hosts-(?![01]-username$).*|disable_comments|hide_stats|method")
+ALLOWED = re.compile(r"mp3|name|picture|description|tags-[0-4]-tag|sections-\d+-(artist|song|start_time)|hosts-[01]-username")
 PNG = b"\x89PNG\r\n\x1a\n" + bytes(100)
 
 
@@ -145,11 +146,25 @@ class World:
             MIXCLOUD_UPLOAD_API={mock.address}
             HTTP_TIMEOUT=0.5
         """)
+        self.archive, self.archive_list = folder / "archive", folder / "nightly/downloaded.txt"
+        self.playlist = folder / "nightly/additional.m3u"
         self.last_id = 0
         self.last_number = 0
 
     def configure(self, **changes) -> None:
         self.settings = replace(self.settings, **changes)
+
+    def hand_over(self, **changes) -> None:
+        """Switches the archive on, with files and lines of the nightly job. Its folders exist only after that."""
+        self.archive.mkdir()
+        self.archive_list.parent.mkdir()
+        (self.archive / "example-account_old-show.mp3").write_bytes(b"old audio")
+        (self.archive / "notes.txt").write_text("not ours")
+        self.archive_list.write_text("mixcloud example-account_old-show\nmixcloud example-account_older\n")
+        self.configure(**{
+            "archive_handover": True, "archive_dir": self.archive, "archive_list": self.archive_list, "archive_alert_gb": 0,
+            "additional_playlist": self.playlist, "jingles_dir": self.root / "jingles", **changes,
+        })
 
     def run(self, **forward) -> int:
         self.clock.forward(**(forward or {"minutes": 20}))
@@ -165,11 +180,11 @@ class World:
             "reference": f"reference-{self.last_id:08}", "created": now, "finished": now, "queued": now, "since": now, "state": "waiting",
             "name": f"{show} @ Example FM 2026-12-21",
             "details": {"show": show, "date": "2026-12-21", "name": None, "description": "Horns.\nAnd fog.", "tags": ["ambient", "dub"],
-                        "tracklist": [{"start": None, "artist": "A", "title": "One"}, {"start": 12.5, "artist": "B", "title": "Two"}]},
+                        "tracklist": [{"start": None, "artist": "A", "title": "One"}, {"start": 12.5, "artist": "B", "title": "Two"}], "hosts": []},
             "size": audio.stat().st_size, "ext": audio.suffix[1:], "duration": 60.0,
             "edit": {"start": None, "end": None, "jingle_start": None, "jingle_end": None}, "cover": None, "new_cover": False,
             "length": None, "url": None, "mixcloud_key": None, "places": [], "notice": None, "reason": None, "attention": None,
-            "rate_limited": False, "archive_file": None, **changes,
+            "rate_limited": False, "archive_file": None, "hosts_tagged": None, **changes,
         }
 
     def upload(self, audio: Path | None = None, cover: bytes | None = None, raw: str | None = None, **changes) -> str:
@@ -230,8 +245,8 @@ class World:
     def withdraw(self, upload: str) -> int:
         return self.request(upload, "withdrawal")
 
-    def ask_deletion(self, upload: str) -> int:
-        return self.request(upload, "deletion", ["mixcloud"])
+    def ask_deletion(self, upload: str, places=("mixcloud",)) -> int:
+        return self.request(upload, "deletion", list(places))
 
     # The part of the admin page
 
@@ -266,14 +281,33 @@ class World:
         return [path for folder in (self.work, self.failed) for path in folder.rglob("*") if path.suffix in (".mp3", ".wav", ".m4a", ".flac")]
 
 
+REMOVED: list[tuple[str, bool]] = []  # every file that was removed, and whether the delete path did it
+
+
+def note_removal(event: str, arguments: tuple) -> None:
+    if event == "os.remove":
+        frame, callers = sys._getframe(1), set()
+        while frame:
+            callers.add((Path(frame.f_code.co_filename).name, frame.f_code.co_name))
+            frame = frame.f_back
+        REMOVED.append((os.fsdecode(arguments[0]), ("deletions.py", "_remove_file") in callers))
+
+
+sys.addaudithook(note_removal)
+
+
 @pytest.fixture
 def world(tmp_path, sounds, request):
+    REMOVED.clear()
     clock = Clock()
     mock = MockMixcloud(USER, TOKEN, clock)
     mock.start()
     world = World(tmp_path, mock, clock, sounds)
     yield world
     mock.stop()
+    for path, is_deletion in REMOVED:
+        if Path(path).parent == world.archive and not Path(path).name.startswith(".chuntfm-upload-"):
+            assert is_deletion and request.node.get_closest_marker("deletes"), f"{path} was removed outside the delete path"
     stored = {json.loads(path.read_text())["record"]["mixcloud_key"] for path in world.done.iterdir()}
     assert {seen.path for seen in mock.edited()} <= {f"/upload{key}edit/" for key in stored}
     if mock.deleted():

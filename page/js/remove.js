@@ -1,4 +1,5 @@
 // The panel that asks for the deletion of a show or withdraws one that is not published yet, and its texts.
+import { isHandle } from "./api.js";
 import { $, announce, explain, fill, setFieldError } from "./dom.js";
 import { corrections, describeShow, refresh } from "./shows.js";
 import { app, clientFor, saveDraft } from "./state.js";
@@ -11,6 +12,8 @@ const BOXES = Object.keys(PLACES).map((place) => [place, $(`delete-${place}`)]);
 const isUnpublished = (state) => ["approval", "waiting", "processing"].includes(state);
 // Shows that are being removed or are gone
 export const isLeaving = (state) => ["requested", "deleting", "deleted", "withdrawn"].includes(state);
+// Only these can be removed from the list. Shows that are gone are never added to it again.
+export const isGone = (state) => ["deleted", "withdrawn"].includes(state);
 
 const nameOf = (places) => places.map((place) => PLACES[place]).filter(Boolean).join(" and ");
 
@@ -45,7 +48,7 @@ export function removalText({ state, places: left = [], notice, removal }) {
 // What the panel offers for a show. It changes when the panel no longer fits. Empty if nothing can be removed.
 function offerOf(id) {
   const entry = store.getUpload(id);
-  if (!entry) return "";
+  if (!entry || isHandle(id)) return "";
   if (isUnpublished(entry.state)) return "withdraw";
   return entry.state === "failed" ? "discard" : describeShow(entry).remove.join(" ");
 }
@@ -68,7 +71,7 @@ export function renderRemoval() {
   const { state, name } = store.getUpload(selected);
   const isWithdrawal = isUnpublished(state);
   $("open-delete").hidden = !canRemove(selected);
-  $("forget-show").hidden = !["deleted", "withdrawn"].includes(state);
+  $("forget-show").hidden = !isGone(state);
   for (const id of ["open-delete", "delete-title", "delete-send"]) {
     $(id).textContent = isWithdrawal ? "Withdraw upload" : "Delete show";
   }

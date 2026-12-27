@@ -1,6 +1,7 @@
 """Everything a host can do: upload, look up the status, correct, delete and withdraw."""
 
 import asyncio
+import hashlib
 import re
 import secrets
 from collections.abc import AsyncIterable, Callable
@@ -21,6 +22,8 @@ COVERS = {"image/jpeg": ("cover.jpg", b"\xff\xd8\xff"), "image/png": ("cover.png
 RENDERED_BYTES_PER_HOUR = 2 * 144_000_000  # both versions of a show
 UNFINISHED_FILES = {"cover.part", "meta.json", "meta.json.tmp"}
 BUSY = ("approval", "waiting", "processing")
+MAX_LISTED = 200
+HANDLE = r"[0-9a-f]{64}"
 
 
 async def blocks(stream: AsyncIterable[bytes]) -> AsyncIterable[bytes]:
@@ -45,6 +48,25 @@ def free_after(snapshot: Snapshot, free: int, settings: Settings) -> float:
         reserved(record, settings) for record in snapshot.records.values()
         if record.type == "upload" and snapshot.state(record) in ("uploading", *BUSY)
     )
+
+
+def handle_of(upload: str) -> str:
+    """Names a show in the list. The ID, which a deletion needs, cannot be worked out from it."""
+    return hashlib.sha256(upload.encode()).hexdigest()
+
+
+def without_ids(answer: dict) -> dict:
+    """The answer for somebody who does not know the ID of the show."""
+    correction = answer["correction"]
+    return {
+        "handle": handle_of(answer["id"]), **{name: value for name, value in answer.items() if name != "id"},
+        "correction": correction and {name: value for name, value in correction.items() if name != "id"},
+    }
+
+
+def may_reach(host: Host, record: Record, snapshot: Snapshot) -> bool:
+    """True if the upload was made with a link of this person and has not expired."""
+    return record.key_id in host.key_ids and (record.id in snapshot.unfinished or snapshot.state(record) != "uploading")
 
 
 class Uploads:
@@ -75,17 +97,45 @@ class Uploads:
             raise not_found()
         snapshot = await self.folder.snapshot(upload)
         record = snapshot.records.get(upload)
-        if record is None or record.key_id not in host.key_ids:
+        if record is None or not may_reach(host, record, snapshot):
             raise not_found()
-        state = snapshot.state(record)
-        if state == "uploading" and upload not in snapshot.unfinished:  # it expired and was removed
-            raise not_found()
-        return record, snapshot, state
+        return record, snapshot, snapshot.state(record)
 
-    async def status(self, host: Host, upload: str) -> dict:
-        record, snapshot, state = await self._own(host, upload)
+    async def _id_of(self, name: str) -> str:
+        """Finds the ID that belongs to a handle. Everything else stays as it is."""
+        if not re.fullmatch(HANDLE, name):
+            return name
+        for upload in await self.folder.ids():
+            if handle_of(upload) == name:
+                return upload
+        raise not_found()
+
+    async def status(self, host: Host, name: str) -> dict:
+        """Looks up an upload by its ID or its handle."""
+        upload = await self._id_of(name)
+        record, snapshot, _ = await self._own(host, upload)
+        answer = await self._view(record, snapshot, await self.folder.corrections(upload) if record.type == "upload" else [])
+        return answer if name == upload else without_ids(answer)
+
+    async def shows(self, host: Host) -> dict:
+        """The latest shows of this person, newest first and without IDs. Shows that cannot be read are left out."""
+        snapshot = await self.folder.snapshot()
+        records = snapshot.records.values()
+        own = [record for record in records if record.type == "upload" and may_reach(host, record, snapshot)]
+        latest = sorted(own, key=lambda record: record.created, reverse=True)[:MAX_LISTED]
+
+        async def view(record: Record) -> dict | None:
+            try:
+                return without_ids(await self._view(record, snapshot, [item for item in records if item.upload == record.id]))
+            except ApiError:
+                return None
+
+        return {"uploads": [found for found in await asyncio.gather(*map(view, latest)) if found]}
+
+    async def _view(self, record: Record, snapshot: Snapshot, corrections: list[Record]) -> dict:
+        """What the host sees of an upload."""
+        state = snapshot.state(record)
         size = await self._received(record) if state == "uploading" and record.type == "upload" else record.size
-        corrections = await self.folder.corrections(upload) if record.type == "upload" else []
         sent = [item for item in corrections if snapshot.state(item) != "uploading"]
         latest = max(sent, key=lambda item: (item.finished or "", item.created), default=None)
         is_leaving = state in ("requested", "deleting")
@@ -137,7 +187,9 @@ class Uploads:
         return settings.allow_edits and (settings.allow_edits_flagged_hosts or not host.needs_approval)
 
     async def correct(self, host: Host, upload: str, form: CorrectionForm) -> dict:
+        """Starts a correction of the show with this ID or handle. Returns only the ID of the correction."""
         details, name = read_details(form, self.settings)
+        upload = await self._id_of(upload)
         async with self.lock:
             if not self._may_edit(host):
                 await self._own(host, upload)
@@ -306,16 +358,17 @@ class Uploads:
     # Deleting and withdrawing
 
     async def delete(self, host: Host, upload: str, form: DeleteForm) -> dict:
+        """Needs the ID of the show. A handle or the ID of a correction is refused."""
         places = [place for place in ("mixcloud", "archive") if getattr(form, place)]
         async with self.lock:
             record, _, state = await self._own(host, upload)
             changed = invalid(message="The status of this show has changed. Check it and try again.")
+            if record.type != "upload":
+                raise changed
             if state == "uploading" and not places:
                 self.transfers.pop(upload, None)
                 await self.folder.discard(upload)
                 return {"state": "withdrawn"}
-            if record.type != "upload":
-                raise changed
             if state == "published" and places and set(places) <= set(record.places):
                 await self._request(record, host, "deletion", places)
                 return {"state": "requested"}

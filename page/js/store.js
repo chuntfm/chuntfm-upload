@@ -40,11 +40,11 @@ export const getUpload = (id) => getUploads().find((entry) => entry.id === id) ?
 
 export const removeUpload = (id) => write("uploads", getUploads().filter((entry) => entry.id !== id));
 
-// Adds an upload at the top of the list or changes the stored one.
-export function saveUpload(id, changes) {
+// Adds an upload to the list, at the top or at the given position, or changes the stored one.
+export function saveUpload(id, changes, position = 0) {
   const uploads = getUploads();
   const entry = uploads.find((item) => item.id === id);
   if (entry) Object.assign(entry, changes);
-  else uploads.unshift({ id, created: new Date().toISOString(), ...changes });
+  else uploads.splice(position, 0, { id, created: new Date().toISOString(), ...changes });
   write("uploads", uploads);
 }

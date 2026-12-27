@@ -175,8 +175,9 @@ const CONFIG = {
 export const refuse = (status, error, message = "") => ({ status, error, message });
 
 // Opens the page with a server instead of the demo. answer(request, path) gives the JSON for each request, or null for
-// a lost connection. config changes the settings, or refuses them. uploads is the stored list.
-export async function openWithServer(page, answer, { config = {}, uploads = [], hash = `#${KEY}` } = {}) {
+// a lost connection. config changes the settings, or refuses them. uploads is the stored list. listed(request) gives the
+// answer to the request for the list of shows.
+export async function openWithServer(page, answer, { config = {}, uploads = [], listed = () => ({ uploads: [] }), hash = `#${KEY}` } = {}) {
   const reply = (route, json) => (json === null ? route.abort() : route.fulfill({ json, ...(json.error && { status: json.status }) }));
   await page.addInitScript((list) => {
     if (list.length && !localStorage.getItem("chunt-upload:uploads")) localStorage.setItem("chunt-upload:uploads", JSON.stringify(list));
@@ -187,6 +188,7 @@ export async function openWithServer(page, answer, { config = {}, uploads = [], 
   await page.route("**/schedule/previous**", (route) => route.fulfill({ json: [] }));
   await page.route("**/api/**", (route) => {
     const path = new URL(route.request().url()).pathname;
+    if (path === "/api/uploads" && route.request().method() === "GET") return Promise.resolve(listed(route.request())).then((json) => reply(route, json));
     if (path !== "/api/config") return reply(route, answer(route.request(), path));
     return reply(route, typeof config === "function" ? config(route.request(), CONFIG) : config.error ? config : { ...CONFIG, ...config });
   });

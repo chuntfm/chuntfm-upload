@@ -2,12 +2,14 @@
 
 import os
 from dataclasses import MISSING, dataclass, fields
+from datetime import datetime, time
 from pathlib import Path
 from urllib.parse import urlsplit
 
 VARIABLE = "CHUNT_CRON_SETTINGS"
 GB = 1_000_000_000
 ENCODERS = ("mp3", "aac", "flac")
+FOR_HANDOVER = ("archive_dir", "archive_list", "additional_playlist", "jingles_dir")
 
 
 @dataclass(frozen=True)
@@ -32,6 +34,11 @@ class Settings:
     mixcloud_upload_api: str = "https://upload-api.mixcloud.com"
     http_timeout: float = 300
     archive_handover: bool = False
+    archive_dir: Path | None = None
+    archive_list: Path | None = None
+    additional_playlist: Path | None = None
+    archive_alert_gb: float = 10
+    quiet_hours: tuple[time, time] | None = (time(2, 40), time(5))
     archive_format: AudioFormat = AudioFormat("mp3", 320)
     mixcloud_format: AudioFormat = AudioFormat("mp3", 320)
     max_file_gb: float = 4
@@ -70,8 +77,23 @@ def _format(text: str) -> AudioFormat:
     return AudioFormat(codec, int(kbits) if kbits else None)
 
 
+def _optional_path(text: str) -> Path | None:
+    return _path(text) if text else None
+
+
+def _hours(text: str) -> tuple[time, time] | None:
+    """02:40-05:00, or empty for none"""
+    if not text:
+        return None
+    start, end = (datetime.strptime(part.strip(), "%H:%M").time() for part in text.split("-"))
+    if start == end:
+        raise ValueError(text)
+    return start, end
+
+
 PARSERS = {
-    "jingles_dir": lambda text: _path(text) if text else None,
+    **dict.fromkeys(FOR_HANDOVER, _optional_path),
+    "quiet_hours": _hours,
     "mixcloud_api": _address,
     "mixcloud_upload_api": _address,
 }
@@ -92,7 +114,17 @@ def parse(text: str) -> Settings:
             parsed[field.name] = PARSERS.get(field.name, TYPE_PARSERS.get(field.type, field.type))(value.strip())
         except (KeyError, ValueError):
             raise SystemExit(f"The setting {name} is not valid.") from None
-    return Settings(**parsed)
+    settings = Settings(**parsed)
+    if settings.archive_handover:
+        _check_handover(settings)
+    return settings
+
+
+def _check_handover(settings: Settings) -> None:
+    if missing := [name.upper() for name in FOR_HANDOVER if getattr(settings, name) is None]:
+        raise SystemExit(f"ARCHIVE_HANDOVER=true needs settings that are missing: {', '.join(missing)}")
+    if settings.archive_format.codec != "mp3":
+        raise SystemExit("ARCHIVE_HANDOVER=true needs MP3 as ARCHIVE_FORMAT, for example mp3:320.")
 
 
 def load() -> Settings:

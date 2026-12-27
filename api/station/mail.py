@@ -16,10 +16,9 @@ this is your personal link for uploading shows to {station}:
 
 {link}
 
-Open it in the browser that you use for uploading. Keep it private:
-anyone who has it can upload shows in your name.
+Please keep it private. Anyone who has it can upload shows in your name.
 {renewed}
-Problems? Write to {contact}
+Problems? Discuss here: {contact}
 """
 RENEWED = """
 This link replaces your earlier one, which no longer works. The edit

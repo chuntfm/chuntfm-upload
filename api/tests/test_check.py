@@ -9,13 +9,13 @@ import check
 
 MAIL = """Hello,
 
-the upload system has something for the station.
+this is waiting for you in the ChuntFM upload system:
 
 {lines}
 
-The details are on the admin page.
+Have a look on the admin page.
 
-This mail comes at most once a day, and only while something waits.
+You get this mail at most once a day.
 """
 
 
@@ -58,8 +58,8 @@ async def test_everything_is_counted(world, run):
     assert line == "2026-12-26T12:00:00Z requests 1, shows 1, messages 1, problems 1 (late_check), mail sent"
     [mail] = world.mails()
     assert mail["arguments"] == ["station@example.org"] and "\nTo: station@example.org\n" in mail["text"]
-    assert text_of(mail) == ("ChuntFM uploads: 4 things need the station", MAIL.format(
-        lines="Requests that wait for a decision: 1\nShows that need attention: 1\nMessages and problems of the servers: 2",
+    assert text_of(mail) == ("ChuntFM uploads: 4 things waiting", MAIL.format(
+        lines="Requests to decide: 1\nShows with problems: 1\nServer messages: 2",
     ))
     for secret in ("Pola", "Fog Horn", published, failed, host.key, "http", "#"):
         assert secret not in mail["text"] and secret not in line
@@ -69,7 +69,7 @@ async def test_one_thing(world, run):
     world.ran()
     world.alert("space", "Little space.")
     assert (await run()).endswith("messages 1, problems 0, mail sent")
-    assert text_of(world.mails()[0]) == ("ChuntFM uploads: 1 thing needs the station", MAIL.format(lines="Messages and problems of the servers: 1"))
+    assert text_of(world.mails()[0]) == ("ChuntFM uploads: 1 thing waiting", MAIL.format(lines="Server messages: 1"))
 
 
 async def test_at_most_one_mail_in_24_hours(world, run):

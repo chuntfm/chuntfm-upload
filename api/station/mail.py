@@ -29,13 +29,13 @@ the edit links of your shows again.
 
 ALERT = """Hello,
 
-the upload system has something for the station.
+this is waiting for you in the {station} upload system:
 
 {lines}
 
-The details are on the admin page.
+Have a look on the admin page.
 
-This mail comes at most once a day, and only while something waits.
+You get this mail at most once a day.
 """
 
 
@@ -50,8 +50,8 @@ async def send_alert(settings: Settings, counts: dict[str, int]) -> None:
     """Tells the station how much waits. counts: text and number for each kind."""
     number = sum(counts.values())
     await _deliver(
-        settings, settings.alert_to, f"{settings.station_name} uploads: {number} {'thing needs' if number == 1 else 'things need'} the station",
-        ALERT.format(lines="\n".join(f"{text}: {count}" for text, count in counts.items() if count)),
+        settings, settings.alert_to, f"{settings.station_name} uploads: {number} {'thing' if number == 1 else 'things'} waiting",
+        ALERT.format(station=settings.station_name, lines="\n".join(f"{text}: {count}" for text, count in counts.items() if count)),
     )
 
 

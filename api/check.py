@@ -50,9 +50,9 @@ class Check:
         messages = len(overview["messages"])
         requests, shows = overview["counts"]["requests"], overview["counts"]["attention"] - len(found) - messages
         result = await self._mail(notes["mailed"], {
-            "Requests that wait for a decision": requests,
-            "Shows that need attention": shows,
-            "Messages and problems of the servers": messages + len(problems),
+            "Requests to decide": requests,
+            "Shows with problems": shows,
+            "Server messages": messages + len(problems),
         })
         names = f" ({', '.join(problems)})" if problems else ""
         first = ", second server not reached for the first time" if is_unreachable and not problems else ""

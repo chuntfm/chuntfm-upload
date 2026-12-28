@@ -160,10 +160,24 @@ async def test_show_is_approved(world):
     [request] = (await admin.overview())["requests"]
     assert request == {
         "number": 1, "kind": "show", "name": "Fog Horn Hour @ ChuntFM 2026-12-21", "host": "Pola", "mixcloud_key": None,
-        "places": None, "length": 7122, "asked": NOW,
+        "places": None, "length": 7122, "asked": NOW, "targets": ["mixcloud", "archive"],
     }
     await admin.call("POST", "decisions", decision(1))
     assert (await host.status(upload))["state"] == "waiting"
+
+
+async def test_targets_of_a_show_to_approve(world):
+    host, admin = world.host(needs_approval=True), await world.admin()
+    world.ran()
+    both, mixcloud, archive = ["mixcloud", "archive"], ["mixcloud"], ["archive"]
+    for targets, changes in [(both, {}), (mixcloud, {}), (archive, {"hosts": []})]:
+        world.write_status(await host.upload(targets=targets, **changes), length=60)
+    old, empty = await host.upload(), await host.upload()
+    world.write_status(empty, length=60, targets=None)
+    record = {**world.read_status(old), "length": 60}
+    del record["targets"]
+    (world.remote / f"status/{old}.json").write_text(json.dumps(record))
+    assert [request["targets"] for request in (await admin.overview())["requests"]] == [both, mixcloud, archive, both, both]
 
 
 async def test_withdrawn_request_is_gone(world):

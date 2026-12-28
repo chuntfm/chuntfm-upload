@@ -24,7 +24,7 @@ const deletion = (number, show, days, host, places, hours) => {
 let requests = [
   deletion(41, "Malearic Mondays w/ sayanne", 9, "sayanne", ["mixcloud"], 26),
   deletion(43, "Fog Horn Hour", 16, "Pola", ["mixcloud", "archive"], 5),
-  { number: 44, kind: "show", name: aired("Night Bus Tapes", 1), host: "Nachtbus", mixcloud_key: null, places: null, length: 7122, asked: ago(2) }
+  { number: 44, kind: "show", name: aired("Night Bus Tapes", 1), host: "Nachtbus", mixcloud_key: null, places: null, length: 7122, asked: ago(2), targets: ["mixcloud"] }
 ];
 const shows = [
   { name: aired("Tape Loops & Tea", 2), host: "Pola", state: "failed", since: ago(20), reason: "The audio file could not be read." },

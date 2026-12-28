@@ -176,12 +176,23 @@ def _check_file(run: Run, show: dict, owned: set[str]) -> None:
                 "It may be the version from Mixcloud, with jingles. Please listen to it and replace it if needed"
             )
         return run.alert(f"archive-changed-{upload}", f"\"{record['name']}\" {what}: {record['archive_file']}\nID: {upload}")
-    if records.targets_of(record) == records.ONLY_MIXCLOUD and record["state"] == "published":
+    if records.targets_of(record) == records.ONLY_MIXCLOUD:
+        if record["state"] != "published":
+            return run.solved(f"archive-older-{upload}")
         try:
             name = file_name(show)
         except Rejected:
             return None  # no file can have this name
-        if name in owned or not files.is_file(run.settings.archive_dir / name):
+        is_there = files.is_file(run.settings.archive_dir / name)
+        if is_there and name in owned and not run.store.has_successor(show):
+            run.alert(
+                f"archive-older-{upload}",
+                f"\"{record['name']}\" was uploaded again for Mixcloud only. The restream still plays an older version from its archive: {name}\n"
+                f"To take it out, the host can ask to delete the older show from the restream.\nID: {upload}",
+            )
+        else:
+            run.solved(f"archive-older-{upload}")
+        if name in owned or not is_there:
             return run.solved(f"archive-unwanted-{upload}")
         run.alert(
             f"archive-unwanted-{upload}",

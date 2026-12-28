@@ -12,7 +12,7 @@ from station.errors import ApiError, invalid, not_found
 from station.folder import Folder, Message, Snapshot, hide_ids
 from station.forms import Form
 from station.hosts import CONTROL, Host, Hosts, NameTaken, UnknownHost, clean_name, is_mail
-from station.records import CronStatus, Decision, Record
+from station.records import TARGETS, CronStatus, Decision, Record
 from station.settings import GB, Settings
 from station.state import State
 from station.times import text_of, time_of
@@ -119,6 +119,7 @@ class Admin:
             "number": request.number, "kind": request.kind, "name": record.name, "host": record.host,
             "mixcloud_key": record.mixcloud_key if request.kind == "deletion" else None,
             "places": request.places, "length": record.length if request.kind == "show" else None, "asked": request.asked,
+            **({"targets": record.targets or TARGETS[0]} if request.kind == "show" else {}),
         } for request, record in snapshot.open_requests()]
         listed = [(record, state) for record in snapshot.records.values() if (state := state_of(record, snapshot, now))]
         shows = [{

@@ -55,6 +55,12 @@ def alert(world, name: str) -> list[str]:
     return (world.upload_dir / f"alerts/{name}.txt").read_text().splitlines()[1:]
 
 
+def known_alerts(world) -> dict:
+    """The alerts that are not given again."""
+    path = world.state / "alerts.json"
+    return json.loads(path.read_text()) if path.exists() else {}
+
+
 def pages(world) -> list[str]:
     return [seen.path for seen in world.mock.requests if "/cloudcasts/" in seen.path]
 
@@ -404,13 +410,47 @@ def test_a_file_that_the_host_did_not_want(on):
     assert not on.alerts() and (on.archive / FILE).read_bytes() == b"downloaded"
 
 
+@deletes
 def test_the_file_belongs_to_an_earlier_show(on):
     earlier = on.published()
     remove(on, on.status(earlier)["mixcloud_key"])
     later = on.published(targets=MIXCLOUD)
     assert on.status(later)["mixcloud_key"] == on.status(earlier)["mixcloud_key"] and on.status(earlier)["archive_file"] == FILE
     check(on)
+    name = f"archive-older-{later}"
+    assert on.alerts() == [f"{name}.txt"]
+    text = alert(on, name)
+    assert text[0].startswith(f'"{NAME}" ') and text[0].endswith(f": {FILE}") and text[-1] == f"ID: {later}" and len(text) == 3
+    (on.upload_dir / f"alerts/{name}.txt").unlink()
+    check(on)
+    assert not on.alerts() and name in known_alerts(on)
+    # The host asks for the deletion of the older show
+    on.decide(on.ask_deletion(earlier, ARCHIVE))
+    on.run()
+    assert not (on.archive / FILE).exists()
+    check(on)
+    assert not on.alerts() and name not in known_alerts(on)
+    assert on.status(later)["places"] == MIXCLOUD
+
+
+def test_the_file_belongs_to_a_later_show(on):
+    earlier = on.published(targets=MIXCLOUD)
+    remove(on, on.status(earlier)["mixcloud_key"])
+    later = on.published()
+    assert on.status(later)["mixcloud_key"] == on.status(earlier)["mixcloud_key"] and on.status(later)["archive_file"] == FILE
+    check(on)
     assert not on.alerts()
+
+
+def test_the_later_show_is_gone_again(on):
+    on.published()
+    remove(on, on.mock.shows[0]["key"])
+    later = on.published(targets=MIXCLOUD)
+    check(on)
+    assert f"archive-older-{later}" in known_alerts(on)
+    remove(on, on.status(later)["mixcloud_key"])
+    check(on)
+    assert on.status(later)["state"] == "deleted" and f"archive-older-{later}" not in known_alerts(on)
 
 
 def test_a_slug_that_cannot_be_a_file(on):

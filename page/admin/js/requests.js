@@ -1,5 +1,6 @@
 // Requests that wait for a decision, and the panel in which they are approved or refused.
 import { $, announce, fill, fillRows, setFieldError } from "../../js/dom.js";
+import { nameTargets, targetsOf } from "../../js/targets.js";
 import { formatTime } from "../../js/timefmt.js";
 import { createQuestion } from "./confirm.js";
 import { canonicalText, sign } from "./signing.js";
@@ -70,7 +71,7 @@ export function fillRequest(number) {
   $("refuse").textContent = `Refuse ${word}`;
   fillRows($("request-details"), [
     ["Host", shown.host],
-    ...(isDeletion ? [["Remove from", nameOf(shown.places)]] : []),
+    isDeletion ? ["Remove from", nameOf(shown.places)] : ["Goes to", nameTargets(targetsOf(shown))],
     ...(shown.mixcloud_key ? [["Address on Mixcloud", shown.mixcloud_key]] : []),
     ...(shown.length === null ? [] : [["Length", formatTime(shown.length)]]),
     [isDeletion ? "Requested" : "Uploaded", timeOf(shown.asked)],

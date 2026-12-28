@@ -12,6 +12,7 @@ const [{ password, admin_key: key, approval_secret: secret }] = vectors;
 const message = (page) => page.locator("#message");
 const question = (page) => page.locator("#request-question");
 const hostQuestion = (page) => page.locator("#host-question");
+const detail = (page, label) => page.locator("#request-details dt").filter({ hasText: label }).locator("+ dd");
 const hostMessage = (page) => page.locator("#host-message");
 
 async function openStation(page, answer) {
@@ -37,6 +38,23 @@ test("requests are listed with what the station needs to decide", async ({ page 
   await openRequest(page, "Night Bus Tapes");
   await expect(page.locator("#request-title")).toHaveText("Show to approve");
   await expect(page.locator("#request-details")).toContainText("1:58:42");
+  await expect(detail(page, "Goes to")).toHaveText("Mixcloud only");
+});
+
+for (const [targets, text] of [[["mixcloud", "archive"], "Mixcloud and restream"], [["mixcloud"], "Mixcloud only"], [["archive"], "Restream only"]]) {
+  test(`a show to approve says where it goes: ${text}`, async ({ page }) => {
+    const request = { ...REQUEST, kind: "show", mixcloud_key: null, places: null, length: 3600, targets };
+    await openStation(page, (step) => (step === "overview" ? { ...OVERVIEW, requests: [request] } : undefined));
+    await openRequest(page, "Müde Töne");
+    await expect(detail(page, "Goes to")).toHaveText(text);
+  });
+}
+
+test("a deletion request does not say where the show goes", async ({ page }) => {
+  await openLoggedIn(page);
+  await openRequest(page, "Fog Horn Hour");
+  await expect(detail(page, "Remove from")).toHaveCount(1);
+  await expect(detail(page, "Goes to")).toHaveCount(0);
 });
 
 test("a deletion from Mixcloud is approved only after a question", async ({ page }) => {

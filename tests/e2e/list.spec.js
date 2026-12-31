@@ -254,3 +254,71 @@ test("the edit link of a listed show adds its ID and the deletion, without a sec
   await expect(names(page)).toHaveCount(3);
   await expect(entry(page, OLD)).toBeVisible();
 });
+
+// ---------- Several personal links in one browser ----------
+
+const [BERT_KEY, RENEWED_KEY, BAD_KEY] = ["bert-key-0123456789abcdef", "renewed-key-0123456789abcdef", "wrong-key-0123456789abcdef"];
+const BERT_SHOW = show("e".repeat(32), "Bert show");
+const hostOf = (request) => ({ [KEY]: "Pola", [RENEWED_KEY]: "Pola", [BERT_KEY]: "Bert" })[request.headers()["x-upload-key"]];
+
+// Pola has three shows and Bert one. The browser has the ID of one of Pola's shows, as after an upload.
+async function openWithTwoHosts(page) {
+  await page.addInitScript((list) => {
+    if (localStorage.getItem("seeded")) return;
+    localStorage.setItem("seeded", "yes");
+    localStorage.setItem("chunt-upload:uploads", JSON.stringify(list));
+  }, [{ id: OLD, name: SHOWS[2].name, state: "published" }]);
+  await openWithServer(page, (request, path) => (hostOf(request) === "Pola" ? statusOf(request, path) : refuse(404, "not_found")), {
+    config: (request, config) => (hostOf(request) ? { ...config, host: hostOf(request) } : refuse(401, "invalid_key")),
+    listed: (request) => listOf(...(hostOf(request) === "Pola" ? SHOWS : [BERT_SHOW]))
+  });
+  await expect(names(page)).toHaveText(["New show", "<b>Middle</b> show", "Old show"]);
+}
+
+test("another personal link shows only its own shows, and the first link gets its list and its draft back", async ({ page }) => {
+  await openWithTwoHosts(page);
+  await page.locator("#new-upload").click();
+  await page.locator("#show").fill("Pola draft");
+  await page.locator("#description").click();
+
+  await openPage(page, "", `#${BERT_KEY}`);
+  await expect(page.locator("#host-name")).toHaveText("Link for: Bert");
+  await expect(names(page)).toHaveText(["New upload", "Bert show"]);
+  await expect(page.locator("#show")).toHaveValue("");
+  expect((await stored(page, "uploads")).map(({ id }) => id)).toEqual([handleOf(BERT_SHOW.id)]);
+  expect(await stored(page, "owner")).toBe("Bert");
+
+  await openPage(page, "", `#${KEY}`);
+  await expect(page.locator("#host-name")).toHaveText("Link for: Pola");
+  await expect(names(page)).toHaveText(["Pola draft", "New show", "<b>Middle</b> show", "Old show"]);
+  await expect(page.locator("#show")).toHaveValue("Pola draft");
+  await entry(page, OLD).click();
+  await expect(controls(page)).toHaveText(["Open show (new tab)", "Edit details", "Copy edit link", "Delete show"]);
+  expect((await stored(page, "others")).map(({ host }) => host)).toEqual(["Bert"]);
+});
+
+test("a renewed link of the same host keeps the list of this browser", async ({ page }) => {
+  await openWithTwoHosts(page);
+  await openPage(page, "", `#${RENEWED_KEY}`);
+  await expect(names(page)).toHaveText(["New show", "<b>Middle</b> show", "Old show"]);
+  await entry(page, OLD).click();
+  await expect(controls(page)).toHaveText(["Open show (new tab)", "Edit details", "Copy edit link", "Delete show"]);
+  expect(await stored(page, "others")).toEqual([]);
+});
+
+test("a link that is not valid does not lose the list of the host", async ({ page }) => {
+  await openWithTwoHosts(page);
+  await openPage(page, "", `#${BAD_KEY}`);
+  await expect(page.locator("#nokey-title")).toBeVisible();
+  await expect(page.locator("#uploads-list li")).toHaveCount(0);
+  await openPage(page, "", `#${KEY}`);
+  await expect(names(page)).toHaveText(["New show", "<b>Middle</b> show", "Old show"]);
+  expect((await stored(page, "uploads")).map(({ id }) => id)).toContain(OLD);
+});
+
+test("a show that is only known from an earlier list goes when the server does not list it", async ({ page }) => {
+  const left = { id: handleOf(BERT_SHOW.id), name: BERT_SHOW.name, state: "published", places: ["mixcloud"] };
+  await openWithServer(page, statusOf, { listed: () => listOf(...SHOWS), uploads: [left, { id: OLD, name: SHOWS[2].name, state: "published" }] });
+  await expect(names(page)).toHaveText(["New show", "<b>Middle</b> show", "Old show"]);
+  expect((await stored(page, "uploads")).map(({ id }) => id)).not.toContain(left.id);
+});

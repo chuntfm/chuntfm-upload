@@ -4,7 +4,7 @@ import { clearErrors, focusOn, showErrors } from "./errors.js";
 import { loadSchedule, render, writeEditFields, writeFields } from "./form.js";
 import { initLogoEgg } from "./logo-egg.js";
 import { adoptShow, loadUploads, openCorrection, refreshOpen, renderList, renderShow } from "./shows.js";
-import { app, clientFor, saveDraft } from "./state.js";
+import { app, clientFor, loadDraft, saveDraft } from "./state.js";
 import * as store from "./store.js";
 import { setConfigLoader } from "./upload.js";
 import { firstPlace, focusTitle, go, restorePlace, showNoKey } from "./views.js";
@@ -20,6 +20,10 @@ function parseLink(text) {
 // Stores the key of a personal link. An edit link never replaces a stored key.
 function acceptLink({ key, id }) {
   if (!id || !app.key) {
+    if (app.key && app.key !== key) {
+      store.setAside();
+      loadDraft();
+    }
     app.key = key;
     store.setKey(key);
   }
@@ -37,6 +41,11 @@ async function loadConfig(source) {
     return error.code === "network" ? "network" : "unavailable";
   }
   $("unavailable").hidden = true;
+  // The saved data belongs to the host of the personal link. Data that was put aside for this host comes back.
+  if (source === app.client && app.config.host && store.setOwner(app.config.host)) {
+    if (app.place) return void location.reload();
+    loadDraft();
+  }
   fill($("host-name"), app.config.host ? `Link for: ${app.config.host}` : "");
   if (!app.configLoaded) {
     const { jingles } = app.config;

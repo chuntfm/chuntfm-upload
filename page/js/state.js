@@ -16,7 +16,7 @@ export const app = {
   createClient,
   key: null, // also works if the browser blocks storage
   client: null,
-  draft: { ...newDraft(), ...store.read("draft", {}) },
+  draft: null, // set by loadDraft
   file: null,
   duration: null, // null = the browser cannot play the file
   opening: Promise.resolve(), // settles when the selected file has been opened
@@ -32,6 +32,12 @@ export const app = {
 // An upload of another person is reached with the key of its edit link.
 export const clientFor = (entry) =>
   (entry?.key ? app.createClient({ api: settings.api, key: entry.key }) : app.client);
+
+// Reads the saved draft, at the start and when the saved data of another host is used.
+export function loadDraft() {
+  app.draft = { ...newDraft(), ...store.read("draft", {}) };
+}
+loadDraft();
 
 export function saveDraft() {
   store.write("draft", app.draft);

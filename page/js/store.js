@@ -35,6 +35,31 @@ export function write(name, value) {
 export const getKey = () => read("key");
 export const setKey = (key) => write("key", key);
 
+// The saved data of one host. In "others" is the data of the hosts whose personal link was opened here before.
+const OWN = ["uploads", "pending", "draft"];
+
+// Puts the saved data aside when another personal link is opened. Data of an unknown host stays.
+export function setAside() {
+  const host = read("owner");
+  if (host === null) return;
+  const mine = Object.fromEntries(OWN.map((name) => [name, read(name)]));
+  write("others", [...read("others", []).filter((other) => other.host !== host), { host, ...mine }]);
+  for (const name of [...OWN, "owner"]) write(name, null);
+}
+
+// Notes whose saved data this is. Returns true if the data that was put aside for this host is back.
+export function setOwner(host) {
+  const owner = read("owner");
+  if (owner === host) return false;
+  write("owner", host);
+  const others = read("others", []);
+  const mine = others.find((other) => other.host === host);
+  if (owner !== null || !mine) return false;
+  for (const name of OWN) write(name, mine[name]);
+  write("others", others.filter((other) => other !== mine));
+  return true;
+}
+
 export const getUploads = () => read("uploads", []);
 export const getUpload = (id) => getUploads().find((entry) => entry.id === id) ?? null;
 

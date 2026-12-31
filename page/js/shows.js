@@ -419,6 +419,11 @@ export async function loadUploads() {
     } else if (!entry) continue;
     position += 1;
   }
+  // A show that this browser only knows from the list, and that is not listed any more, belongs to another link or is gone.
+  const listed = new Set(answer.uploads.map(({ handle }) => handle));
+  const unlisted = store.getUploads().filter((entry) => isHandle(entry.id) && !listed.has(entry.id) && JSON.stringify(entry) === before.get(entry.id));
+  for (const { id } of unlisted) store.removeUpload(id);
+  if (unlisted.length) resettle();
   const text = [updateShown(app.place.selected), ...changes].filter(Boolean).join(" ");
   if (text) announce(text);
 }

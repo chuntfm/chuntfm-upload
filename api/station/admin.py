@@ -21,6 +21,7 @@ from station.uploads import Uploads, free_after, handle_of
 STUCK = timedelta(hours=3)
 LATE = timedelta(hours=1)  # the cron job runs every 20 minutes
 LATE_CHECK = timedelta(hours=36)  # the daily check
+MAX_PUBLISHED = 50
 SHOWN = timedelta(days=14)  # how long a finished problem stays in the list. Failed shows are kept as long.
 
 
@@ -84,6 +85,19 @@ def state_of(record: Record, snapshot: Snapshot, now: datetime) -> str | None:
     return {"mixcloud_refused": "refused", "deletion_failed": "deletion_failed"}.get(record.notice)
 
 
+def uploaded(record: Record) -> str:
+    return record.finished or record.created
+
+
+def published(snapshot: Snapshot) -> list[dict]:
+    """The latest shows that are in at least one place, also while a deletion is requested or running. Newest upload first."""
+    there = [record for record in snapshot.records.values() if record.type == "upload" and record.state == "published" and record.places]
+    return [{
+        "name": record.name, "host": record.host, "uploaded": uploaded(record), "places": record.places,
+        "url": record.url if "mixcloud" in record.places else None, "length": record.length,
+    } for record in sorted(there, key=uploaded, reverse=True)[:MAX_PUBLISHED]]
+
+
 class Admin:
     def __init__(self, settings: Settings, state: State, hosts: Hosts, folder: Folder, uploads: Uploads, clock: Callable[[], datetime]):
         self.settings = settings
@@ -128,7 +142,7 @@ class Admin:
         } for record, state in sorted(listed, key=lambda entry: entry[0].since or "")]
         broken = sum(show["state"] not in ("waiting", "processing") for show in shows)
         return {
-            "requests": requests, "shows": shows,
+            "requests": requests, "shows": shows, "published": published(snapshot),
             "messages": [{"handle": handle_of(message.name), "time": message.time, "text": message.text} for message in self.messages],
             "system": {"free_bytes": free, "last_run": cron.last_run, "problems": problems},
             "counts": {"requests": len(requests), "attention": broken + len(problems) + len(self.messages)},
@@ -169,7 +183,7 @@ class Admin:
         ]
         return {
             "name": host.name, "mail": host.mail, "link_date": host.link_date,
-            "last_upload": max((record.finished or record.created for record in shows), default=None), "uploads": len(shows),
+            "last_upload": max(map(uploaded, shows), default=None), "uploads": len(shows),
             "needs_approval": host.needs_approval, "revoked": host.revoked,
         }
 

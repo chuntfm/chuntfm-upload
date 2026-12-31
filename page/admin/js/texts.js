@@ -4,17 +4,6 @@ import { ApiError } from "../../js/api.js";
 const PLACES = { mixcloud: "Mixcloud", archive: "the station's restream archive" };
 export const nameOf = (places) => ["mixcloud", "archive"].filter((place) => places.includes(place)).map((place) => PLACES[place]).join(" and ");
 
-const two = (n) => String(n).padStart(2, "0");
-// Dates and times in the time zone of the browser
-export function dateOf(value) {
-  const date = new Date(value);
-  return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`;
-}
-export function timeOf(value) {
-  const date = new Date(value);
-  return `${dateOf(value)}, ${two(date.getHours())}:${two(date.getMinutes())}`;
-}
-
 // States of a show in the section "Shows". text is used if the server gives no reason.
 export const STATES = {
   waiting: { word: "Waiting" },

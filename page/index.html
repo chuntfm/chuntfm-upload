@@ -299,6 +299,7 @@
           <h2 id="review-title" tabindex="-1">Check your show</h2>
         </div>
         <p id="review-help">Nothing has been sent yet.</p>
+        <p id="review-cut" class="notice" hidden></p>
         <dl id="review"></dl>
         <p id="review-targets" hidden></p>
         <div class="actions"><button type="button" id="upload" class="primary" aria-describedby="review-targets">Upload</button></div>
@@ -360,7 +361,7 @@
         <!-- Player: transport, scrubber with the kept range, times, cut fields -->
         <div class="player" role="group" aria-labelledby="listen-title">
           <div class="player-head">
-            <h3 id="listen-title">Listen and cut</h3>
+            <h3 id="listen-title">Cut the show (optional)</h3>
             <button type="button" id="stop-all"><svg class="icon" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><rect x="1" y="1" width="10" height="10"/></svg>Stop sound</button>
           </div>
           <div class="transport">
@@ -377,49 +378,64 @@
           </div>
           <label for="pos" class="sr-only">Position</label>
           <div class="scrubber">
-            <!-- The script sets x, width, x1 and x2 in percent as SVG attributes. -->
+            <!-- The script sets x and width as SVG attributes. -->
             <svg class="cut-marks" aria-hidden="true" focusable="false">
               <rect class="cut-whole" x="0" y="11" width="100%" height="2"/>
               <rect class="cut-kept" id="cut-kept" x="0%" y="8" width="100%" height="8"/>
-              <line class="cut-edge" id="cut-from" x1="0%" x2="0%" y1="3" y2="21"/>
-              <line class="cut-edge" id="cut-to" x1="100%" x2="100%" y1="3" y2="21"/>
+              <svg id="start-jingle" x="0%"><rect y="2" height="20"/><text y="17">Jingle</text></svg>
+              <svg id="end-jingle" x="100%"><rect y="2" height="20"/><text y="17">Jingle</text></svg>
             </svg>
             <input type="range" id="pos" min="0" max="0" step="1" value="0">
+            <svg class="cut-handles" focusable="false">
+              <svg x="0%">
+                <g id="start-handle" role="slider" tabindex="0" aria-label="Show starts at" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0">
+                  <line y2="100%"/><rect/><text>Start</text>
+                </g>
+              </svg>
+              <svg x="100%">
+                <g id="end-handle" role="slider" tabindex="0" aria-label="Show ends at" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0">
+                  <line y2="100%"/><rect/><text>End</text>
+                </g>
+              </svg>
+            </svg>
           </div>
           <div class="times">
             <output id="pos-text" for="pos" aria-live="off">0:00</output>
-            <span id="pos-length"><span class="sr-only">Length </span><span id="pos-total"></span></span>
+            <span id="pos-length">Your file, <span id="pos-total"></span></span>
           </div>
           <div class="columns">
             <div class="field">
-              <label for="start">Start</label>
+              <label for="start">Show starts at (h:mm:ss)</label>
               <p class="error" id="start-error" hidden></p>
               <div class="joined">
-                <input type="text" id="start" autocomplete="off" aria-describedby="cut-hint start-error">
-                <button type="button" id="set-start">Start here</button>
+                <input type="text" id="start" placeholder="Not cut" autocomplete="off" aria-describedby="cut-hint start-error">
+                <button type="button" id="set-start">Show starts here</button>
               </div>
             </div>
             <div class="field">
-              <label for="end">End</label>
+              <label for="end">Show ends at (h:mm:ss)</label>
               <p class="error" id="end-error" hidden></p>
               <div class="joined">
-                <input type="text" id="end" autocomplete="off" aria-describedby="cut-hint end-error">
-                <button type="button" id="set-end">End here</button>
+                <input type="text" id="end" placeholder="Not cut" autocomplete="off" aria-describedby="cut-hint end-error">
+                <button type="button" id="set-end">Show ends here</button>
               </div>
             </div>
           </div>
-          <p id="cut-hint" class="hint">Type a time like 1:02:30, or use the player.</p>
+          <p id="cut-hint" class="hint">Leave both empty to upload the whole show.</p>
+          <p id="cut-note" class="notice" hidden></p>
+          <button type="button" id="remove-cut" class="quiet" hidden>Remove cut</button>
         </div>
 
         <div id="jingles" hidden>
           <h3>Jingles (short station sounds)</h3>
+          <p class="hint">A jingle plays before or after your show. Nothing else to set.</p>
           <div class="columns">
             <div class="field">
-              <label for="jingle-start">Start jingle</label>
+              <label for="jingle-start">Before the show</label>
               <select id="jingle-start"><option value="">None</option></select>
             </div>
             <div class="field">
-              <label for="jingle-end">End jingle</label>
+              <label for="jingle-end">After the show</label>
               <select id="jingle-end"><option value="">None</option></select>
             </div>
           </div>

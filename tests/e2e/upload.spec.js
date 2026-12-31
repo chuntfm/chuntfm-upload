@@ -104,7 +104,7 @@ test("details survive a reload, and the page asks for the audio file again", asy
   const values = { show: SHOW, date: "2026-12-21", description: "Two hours of rain.", tags: "ambient, dub", hosts: "anna_dub, @Bert", tracklist: "0:10 A - One" };
   for (const [id, value] of Object.entries(values)) await expect(page.locator(`#${id}`)).toHaveValue(value);
   await chooseFile(page);
-  await expect(page.locator("#start")).toHaveValue("0:05");
+  await expect(page.locator("#start")).toHaveValue("0:00:05");
   await expect(page.locator("#jingle-end")).toHaveValue(jingle);
 });
 
@@ -167,7 +167,7 @@ test("an empty show field is explained and nothing is lost", async ({ page }) =>
       .filter((box) => box?.checkVisibility()).map((box) => box.textContent));
   expect(messages.join(" ")).toContain("Enter the name of your show");
 
-  await expect(page.locator("#start")).toHaveValue("0:05");
+  await expect(page.locator("#start")).toHaveValue("0:00:05");
   await expect(page.locator("#date")).toHaveValue("2026-12-21");
   await expect(page.locator("#description")).toHaveValue("Two hours of rain.");
 

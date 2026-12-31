@@ -116,10 +116,13 @@ const taggedHosts = (hosts) => hosts.filter((name) => !name.toLowerCase().starts
 
 // A show that somebody removed on Mixcloud
 const REMOVED = {
-  id: "demo-show-removed-on-mixcloud", size: 1, finished: 1, jobs: [],
+  id: "demo-show-removed-on-mixcloud", size: 1, finished: Date.parse("2026-11-28T18:00:00Z"), length: 7200, jobs: [],
   settled: { state: "published", places: ["archive"], notice: "mixcloud_gone" },
   details: { show: "Slow Boat", date: "2026-11-27", name: null, description: "Songs about rivers.", tags: ["folk"], tracklist: [], hosts: [] }
 };
+
+// The length after cutting, null if the browser could not measure the file
+const lengthOf = ({ duration, edit }) => (duration ? Math.floor((edit?.end ?? duration) - (edit?.start ?? 0)) : null);
 
 export function createClient() {
   if (switches.has("mixcloud-gone") && !localStorage.getItem(PREFIX + REMOVED.id)) save(REMOVED);
@@ -151,6 +154,7 @@ export function createClient() {
       if (!known) {
         save({
           id, reference: body.reference, size: 0, total: body.size, details: pickDetails(body), targets: body.targets, jobs: [],
+          length: lengthOf(body),
           fails: switches.has("failed"), refused: switches.has("mixcloud-refuses"),
           approval: switches.has("refuse-show") ? "refused" : switches.has("needs-approval") ? "granted" : null
         });
@@ -214,7 +218,9 @@ export function createClient() {
         reason,
         correction: correctionOf(item),
         details,
-        hosts_tagged: places.includes("mixcloud") ? taggedHosts(details.hosts) : null
+        hosts_tagged: places.includes("mixcloud") ? taggedHosts(details.hosts) : null,
+        uploaded: new Date(item.finished ?? Date.now()).toISOString(),
+        length: places.length ? item.length ?? null : null
       };
       return name === id ? answer : withoutIds(answer);
     },

@@ -1,20 +1,25 @@
-// Shows that wait, are processed or need attention, and the state of the system. Nothing can be changed here.
+// Shows that wait, are processed, need attention or are published, and the state of the system. Nothing can be changed here.
 import { $, fill, fillRows, formatSize } from "../../js/dom.js";
+import { nameTargets } from "../../js/targets.js";
+import { timeOf } from "../../js/timefmt.js";
 import { app } from "./state.js";
-import { PROBLEMS, STATES, timeOf } from "./texts.js";
+import { PROBLEMS, STATES } from "./texts.js";
+import { replaceRows } from "./views.js";
 
 const stateOf = ({ state }) => STATES[state] ?? { word: "Unknown", needsAttention: true, text: "" };
+
+const adder = (item) => (tag, className, content, parent = item) => {
+  const element = document.createElement(tag);
+  element.className = className;
+  element.textContent = content;
+  parent.append(element);
+  return element;
+};
 
 function createItem(show) {
   const { word, needsAttention, text = "" } = stateOf(show);
   const item = document.createElement("li");
-  const add = (tag, className, content) => {
-    const element = document.createElement(tag);
-    element.className = className;
-    element.textContent = content;
-    item.append(element);
-    return element;
-  };
+  const add = adder(item);
   add("p", "strong", show.name);
   const badge = add("p", `state ${needsAttention ? "failed" : "active"}`, "");
   const label = document.createElement("span");
@@ -26,13 +31,31 @@ function createItem(show) {
   return item;
 }
 
+function createPublished({ name, host, uploaded, places, url }) {
+  const item = document.createElement("li");
+  const add = adder(item);
+  add("p", "strong", name);
+  add("p", "hint", `${host}, uploaded ${timeOf(uploaded)}, ${nameTargets(places)}`);
+  if (/^https?:\/\//.test(url ?? "")) {
+    const link = add("a", "button", "Open show (new tab)");
+    link.href = url;
+    link.target = "_blank";
+    link.rel = "noreferrer noopener";
+    link.dataset.item = url;
+    add("span", "sr-only", ` ${name}`, link);
+  }
+  return item;
+}
+
 export function renderShows() {
-  const { shows = [], system } = app.overview ?? {};
+  const { shows = [], published = [], system } = app.overview ?? {};
   const isBroken = (show) => Boolean(stateOf(show).needsAttention);
   for (const [name, items] of [["attention", shows.filter(isBroken)], ["progress", shows.filter((show) => !isBroken(show))]]) {
     $(`${name}-shows`).hidden = !items.length;
     $(`${name}-list`).replaceChildren(...items.map(createItem));
   }
+  $("published-shows").hidden = !published.length;
+  replaceRows($("published-list"), published.map(createPublished));
   fill($("shows-empty"), !app.overview ? "The shows are not loaded." : shows.length ? "" : "No shows are waiting, and none need attention.");
   $("system").hidden = !system;
   if (!system) return;

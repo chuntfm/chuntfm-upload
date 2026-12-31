@@ -4,8 +4,9 @@ import json
 import re
 
 import pytest
-from conftest import BASE, VECTORS, problem
+from conftest import BASE, VECTORS, details, problem
 
+from station.admin import MAX_PUBLISHED
 from station.login import proof_of, store_key
 
 NOW = "2026-12-26T12:00:00Z"
@@ -235,6 +236,57 @@ async def test_shows_and_system(world):
         assert (await admin.overview())["system"]["problems"] == problems
     world.configure(min_free_gb=10**9)
     assert "low_space" in (await (await world.admin()).overview())["system"]["problems"]
+
+
+async def test_published_shows(world):
+    world.configure(max_uploads_per_key_per_day=100, max_uploads_per_day=100)
+    world.ran()
+    host, admin = world.host(), await world.admin()
+    both = ["mixcloud", "archive"]
+    cases = {
+        "both": {}, "archive": {"places": ["archive"], "notice": "mixcloud_gone"}, "mixcloud": {"places": ["mixcloud"], "length": 7122},
+        "requested": {}, "deleting": {}, "unfinished": {"finished": None, "created": "2026-12-26T13:00:00Z"},
+    }
+    uploads = {}
+    for name, changes in cases.items():
+        uploads[name] = await host.published(show=f"Show {name}")
+        world.write_status(uploads[name], **changes)
+        world.clock.forward(minutes=1)
+    for number, name in enumerate(("requested", "deleting"), 1):
+        await host.post(f"/uploads/{uploads[name]}/delete", {"mixcloud": True, "archive": True})
+        assert (await host.status(uploads[name]))["state"] == "requested"
+        if name == "deleting":
+            await admin.call("POST", "decisions", decision(number))
+            assert (await host.status(uploads[name]))["state"] == "deleting"
+    hidden = [await host.published() for _ in range(3)] + [await host.upload(), await host.start()]
+    for upload, state in zip(hidden, ("deleted", "withdrawn", "published")):
+        world.write_status(upload, state=state, places=[])
+    job = (await host.post(f"/uploads/{uploads['both']}/edit", {**details(), "new_cover": False})).json()["id"]
+    await host.post(f"/uploads/{job}/finish")
+    world.write_status(job, state="published", places=both)
+
+    overview = await admin.overview()
+    shows = {show["name"].split(" ")[1]: show for show in overview["published"]}
+    assert list(shows) == ["unfinished", "deleting", "requested", "mixcloud", "archive", "both"]
+    assert shows["mixcloud"] == {
+        "name": "Show mixcloud @ ChuntFM 2026-12-21", "host": "Pola", "uploaded": "2026-12-26T12:02:00Z", "places": ["mixcloud"],
+        "url": world.read_status(uploads["mixcloud"])["url"], "length": 7122,
+    }
+    assert (shows["archive"]["places"], shows["archive"]["url"], shows["archive"]["length"]) == (["archive"], None, None)
+    assert shows["unfinished"]["uploaded"] == "2026-12-26T13:00:00Z"
+    assert overview["counts"] == {"requests": 1, "attention": 0}
+    text = json.dumps(overview["published"])
+    assert not re.search(r"[0-9a-f]{32}", text) and "mixcloud_key" not in text and "archive_file" not in text
+
+
+async def test_only_the_latest_published_shows_are_listed(world, monkeypatch):
+    assert MAX_PUBLISHED == 50
+    monkeypatch.setattr("station.admin.MAX_PUBLISHED", 2)
+    host, admin = world.host(), await world.admin()
+    # The order is that of the end of the upload, not of its start
+    for name, finished in [("old", "10"), ("new", "12"), ("middle", "11")]:
+        world.write_status(await host.published(show=name), finished=f"2026-12-26T{finished}:00:00Z")
+    assert [show["name"].split(" ")[0] for show in (await admin.overview())["published"]] == ["new", "middle"]
 
 
 async def test_hosts(world):

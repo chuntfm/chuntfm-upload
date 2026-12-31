@@ -2,8 +2,9 @@
 
 export function createPlayer({ onTime, onChange, onError }) {
   const show = new Audio();
+  const excerpt = new Audio(); // plays the show in previews, so that the position of the show stays
   const jingle = new Audio();
-  show.preload = "metadata";
+  for (const element of [show, excerpt]) element.preload = "metadata";
   let showUrl = null;
   let ready = false;
   let mode = "idle"; // idle, play or preview
@@ -13,8 +14,7 @@ export function createPlayer({ onTime, onChange, onError }) {
   // Stops all sound and ends a running preview.
   function halt() {
     run += 1;
-    show.pause();
-    jingle.pause();
+    for (const element of [show, excerpt, jingle]) element.pause();
     endStep?.();
     mode = "idle";
     return run;
@@ -65,6 +65,8 @@ export function createPlayer({ onTime, onChange, onError }) {
     fail();
   });
 
+  excerpt.addEventListener("error", () => mode === "preview" && fail());
+
   return {
     // Resolves with the length in seconds. Rejects if the browser cannot play the file.
     load(file) {
@@ -78,6 +80,7 @@ export function createPlayer({ onTime, onChange, onError }) {
           show.removeEventListener("error", settle);
           if (!show.error && Number.isFinite(show.duration) && show.duration > 0) {
             ready = true;
+            excerpt.src = url;
             resolve(show.duration);
           } else reject(new Error("not playable"));
         };
@@ -92,8 +95,10 @@ export function createPlayer({ onTime, onChange, onError }) {
       ready = false;
       if (showUrl) URL.revokeObjectURL(showUrl);
       showUrl = null;
-      show.removeAttribute("src");
-      show.load();
+      for (const element of [show, excerpt]) {
+        element.removeAttribute("src");
+        element.load();
+      }
     },
     get position() { return show.currentTime; },
     get playing() { return mode === "play" && !show.paused; },
@@ -113,7 +118,7 @@ export function createPlayer({ onTime, onChange, onError }) {
       }
       onChange();
     },
-    // Steps: { from, to } plays the show, { url } plays a jingle.
+    // Steps: { from, to } plays a part of the show, { url } plays a jingle.
     async preview(steps) {
       const id = halt();
       mode = "preview";
@@ -121,7 +126,7 @@ export function createPlayer({ onTime, onChange, onError }) {
       if (jingleStep) {
         jingle.src = jingleStep.url;
         // Starting both elements within the click lets Safari play the second one later.
-        for (const element of [show, jingle]) {
+        for (const element of [excerpt, jingle]) {
           element.play().catch(() => {});
           element.pause();
         }
@@ -129,7 +134,7 @@ export function createPlayer({ onTime, onChange, onError }) {
       onChange();
       for (const step of steps) {
         if (step.url) await playStep(jingle, 0, Infinity);
-        else await playStep(show, step.from, step.to);
+        else await playStep(excerpt, step.from, step.to);
         if (run !== id) return false;
       }
       halt();

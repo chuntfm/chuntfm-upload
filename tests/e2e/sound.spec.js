@@ -88,14 +88,14 @@ for (const [name, leave] of Object.entries(waysOut)) {
   });
 }
 
-test("Start here is confirmed in the live region", async ({ page }) => {
+test("Show starts here is confirmed in the live region", async ({ page }) => {
   await openPage(page);
   await chooseFile(page);
   await openPanel(page, "sound");
   await page.locator("#fwd-10").click();
   await page.locator("#set-start").click();
-  await expect(page.locator("#live")).toContainText("Start set to 0:10");
-  await expect(page.locator("#start")).toHaveValue("0:10");
+  await expect(page.locator("#live")).toContainText("Show starts at 0:00:10");
+  await expect(page.locator("#start")).toHaveValue("0:00:10");
 });
 
 test("the player works with the keyboard and shows both times", async ({ page }) => {
@@ -103,7 +103,7 @@ test("the player works with the keyboard and shows both times", async ({ page })
   await chooseFile(page);
   await openPanel(page, "sound");
   await expect(page.locator("#pos-text")).toHaveText("0:00");
-  await expect(page.locator("#pos-length")).toHaveText("Length 1:00");
+  await expect(page.locator("#pos-length")).toHaveText("Your file, 0:01:00");
   const steps = { "fwd-10": "0:10", "fwd-1": "0:11", "back-1": "0:10", "fwd-60": "1:00", "back-10": "0:50", "back-60": "0:00" };
   for (const [id, time] of Object.entries(steps)) {
     await page.locator(`#${id}`).focus();
@@ -133,8 +133,9 @@ test("the marks of the kept range follow start and end", async ({ page }) => {
   await chooseFile(page); // 60 seconds
   await openPanel(page, "sound");
   const marks = () => page.evaluate(() => {
-    const number = (id, name) => parseFloat(document.getElementById(id).getAttribute(name));
-    return [number("cut-from", "x1"), number("cut-kept", "x"), number("cut-kept", "width"), number("cut-to", "x2")]
+    const number = (element, name) => parseFloat(element.getAttribute(name));
+    const [from, kept, to] = ["start-handle", "cut-kept", "end-handle"].map((id) => document.getElementById(id));
+    return [number(from.parentNode, "x"), number(kept, "x"), number(kept, "width"), number(to.parentNode, "x")]
       .map((value) => Math.round(value * 10) / 10);
   });
   expect(await marks()).toEqual([0, 0, 100, 100]);
@@ -144,12 +145,12 @@ test("the marks of the kept range follow start and end", async ({ page }) => {
   // The thumb stands on the mark of the same time.
   await page.locator("#pos").fill("15");
   await page.locator("#set-start").click();
-  const [slider, mark] = await Promise.all(["#pos", "#cut-from"].map((selector) =>
+  const [slider, mark] = await Promise.all(["#pos", "#start-handle line"].map((selector) =>
     page.locator(selector).evaluate((el) => { const box = el.getBoundingClientRect(); return { left: box.left, width: box.width }; })));
   expect(Math.abs(mark.left + mark.width / 2 - (slider.left + 4 + (slider.width - 8) * 0.25))).toBeLessThan(1.5);
   await page.locator("#pos").fill("50");
   await page.locator("#set-end").click();
-  await expect(page.locator("#end")).toHaveValue("0:50");
+  await expect(page.locator("#end")).toHaveValue("0:00:50");
   expect((await marks())[3]).toBe(83.3);
   await page.locator("#start").fill("abc");
   await expect(page.locator("#cut-kept")).toHaveAttribute("hidden", "");

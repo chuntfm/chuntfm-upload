@@ -100,7 +100,7 @@ async function boot(id = null) {
     (saved?.selected === "draft" && saved.draft === draft.id && draft.open);
   saveDraft();
   writeFields(draft);
-  writeEditFields(draft.edit);
+  writeEditFields(draft.edit, draft.cut);
   loadSchedule();
   if (id) go({ selected: id, view: "show" }, { replace: true, focus: false });
   else go({ ...(saved ?? firstPlace()), panel: null }, { replace: true, focus: false });

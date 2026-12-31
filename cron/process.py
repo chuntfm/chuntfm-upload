@@ -7,7 +7,7 @@ import sys
 import time
 from datetime import datetime, timezone
 
-from publisher import archive, corrections, decisions, files, shows
+from publisher import archive, corrections, decisions, files, originals, shows
 from publisher.mixcloud import RateLimited, Unavailable
 from publisher.run import Run
 from publisher.settings import Settings, load
@@ -62,6 +62,7 @@ def process(run: Run) -> bool:
         run.guard(upload, shows.take, run, upload)
     shows.clean_incoming(run)
     shows.clean_failed(run)
+    run.guard("originals", originals.clean, run)
     archive.update_playlist(run)
     run.note_time("last_run")
     return True

@@ -147,6 +147,7 @@ class Uploads:
                 "id": latest.id, "state": snapshot.state(latest), "reason": latest.reason, "notice": latest.notice,
             },
             "details": record.details.model_dump(), "hosts_tagged": record.hosts_tagged,
+            "uploaded": record.finished or record.created, "length": record.length,
         }
 
     async def _received(self, record: Record) -> int:

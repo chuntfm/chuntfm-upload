@@ -75,7 +75,7 @@ test("without Mixcloud, jingles and hosts are hidden and come back with it", asy
   await page.locator("#jingle-start").selectOption({ index: 1 });
   const jingle = await page.locator("#jingle-start").inputValue();
   await closePanel(page);
-  await expect(page.locator("#edit-summary")).toHaveText("Start jingle");
+  await expect(page.locator("#edit-summary")).toHaveText("Jingle before the show");
   await box(page, "mixcloud").uncheck();
   await expect(page.locator("#targets-hint")).toHaveText(HINT);
   await expect(page.locator("#live")).toHaveText(HINT);
@@ -96,7 +96,7 @@ test("without Mixcloud, jingles and hosts are hidden and come back with it", asy
   await box(page, "mixcloud").check();
   await expect(page.locator("#targets-hint")).toBeHidden();
   await expect(page.locator("#hosts")).toHaveValue("no name");
-  await expect(page.locator("#edit-summary")).toHaveText("Cut to 0:55, start jingle");
+  await expect(page.locator("#edit-summary")).toHaveText("Cut to 0:55, jingle before the show");
   await openPanel(page, "sound");
   await expect(page.locator("#jingle-start")).toHaveValue(jingle);
 });
@@ -184,7 +184,7 @@ test("nothing is shown or sent while the archive is not managed", async ({ page 
   await check(page);
   await expect(row(page, "Goes to")).toHaveCount(0);
   await expect(page.locator("#review-targets")).toBeHidden();
-  await expect(row(page, "Jingles")).toContainText("Start: ID");
+  await expect(row(page, "Jingles")).toContainText("Before the show: ID");
   await page.locator("#upload").click();
   await expect(page.locator("#progress-title")).toHaveText("Upload complete");
   expect(sent[0]).not.toHaveProperty("targets");

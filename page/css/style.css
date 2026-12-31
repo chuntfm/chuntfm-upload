@@ -32,6 +32,7 @@
   --tint: #1c4568;         /* words that act */
   --main: #a9d5f7;         /* the filled main action on phones, the kept range */
   --on-main: #2c2c2f;
+  --jingle: #8fd19e;       /* jingles at the bar, with --on-main */
   --selected: #d3e9fa;     /* what is selected or open */
   --error: #8a1010;
 }
@@ -234,6 +235,7 @@ progress { display: block; width: 100%; height: var(--s2); margin: var(--s2) 0; 
 .groups { display: grid; gap: var(--s6); }
 .groups:not(:has(> :not([hidden]))) { display: none; }
 .columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: 0 var(--s4); }
+#jingles .columns { align-items: end; }
 .notice { margin-top: var(--s2); padding: var(--s2) calc(var(--s3) - 1px); border: 1px solid var(--control-line); border-radius: var(--radius); }
 #pending-discard { margin: var(--s2) 0; }
 .error-box h2 { color: var(--error); font-size: inherit; }
@@ -346,15 +348,30 @@ header { justify-content: space-between; gap: var(--s4); border-bottom: 1px soli
 .transport #play::after, .transport #play + button::after { display: none; }
 .transport #play { background: linear-gradient(var(--fg), var(--fg)) center / 100% 2.25rem no-repeat; color: var(--bg); }
 .transport button:focus-visible::before { inset: 0.25rem 0; }
-.scrubber { position: relative; height: var(--control); }
+/* Two rows of flags above the bar, and room for a jingle at both ends */
+.player { --room: 2.75rem; }
+.scrubber { position: relative; padding: 3.5rem var(--room) 0; }
 .scrubber input { position: relative; }
 /* The ends of the drawing are where the middle of the thumb stops. */
-.cut-marks { display: block; position: absolute; top: 0.625rem; left: var(--s1); width: calc(100% - var(--s2)); height: var(--line); overflow: visible; }
-.cut-marks [hidden] { display: none; }
+.cut-marks { display: block; position: absolute; top: 4.125rem; left: calc(var(--room) + var(--s1)); width: calc(100% - 2 * var(--room) - var(--s2)); height: var(--line); overflow: visible; }
 .cut-whole { fill: var(--control-line); }
 .cut-kept { fill: var(--main); stroke: var(--control-line); }
-.cut-edge { stroke: var(--control-line); stroke-width: 2; }
-.times { display: flex; justify-content: space-between; margin-top: calc(-1 * var(--s1)); }
+/* The flags can be dragged. The lines leave the slider below them free. */
+.cut-handles { display: block; position: absolute; top: var(--s1); left: calc(var(--room) + var(--s1)); width: calc(100% - 2 * var(--room) - var(--s2)); height: 5.25rem; overflow: visible; pointer-events: none; -webkit-user-select: none; user-select: none; }
+:is(#start-jingle, #end-jingle) rect { fill: var(--jingle); }
+:is(#start-jingle, #end-jingle) text { fill: var(--on-main); font-size: 0.8125rem; }
+:is(.cut-marks, .cut-handles) svg { overflow: visible; }
+.cut-handles g { outline: 0; }
+.cut-handles line { stroke: var(--hairline); stroke-width: 2; }
+.cut-handles rect { height: 1.5rem; fill: var(--field); stroke: var(--hairline); pointer-events: all; cursor: ew-resize; }
+.cut-handles text { transform: translateY(1.0625rem); fill: var(--quiet); font-size: 0.8125rem; }
+#end-handle :is(rect, text) { translate: 0 1.625rem; }
+.cut-handles .set line { stroke: var(--fg); }
+.cut-handles .set rect { fill: var(--selected); stroke: var(--fg); }
+.cut-handles .set text { fill: var(--fg); }
+.cut-handles [aria-disabled='true'] rect { cursor: not-allowed; }
+.cut-handles g:focus-visible rect { outline: 0.125rem solid var(--fg); outline-offset: 0.125rem; }
+.times { display: flex; justify-content: space-between; margin-top: calc(-1 * var(--s1)); padding-inline: var(--room); }
 #pos-text { font-weight: 600; }
 #pos-length { color: var(--quiet); }
 .player .columns { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; }
@@ -364,6 +381,7 @@ header { justify-content: space-between; gap: var(--s4); border-bottom: 1px soli
   .player > :not(.transport) { margin-inline: var(--s3); }
 }
 
+::placeholder { color: var(--quiet); opacity: 1; }
 .joined { display: flex; flex-direction: column; align-items: flex-start; }
 
 /* ========== Tablets and small laptops: list and content. The panel takes the place of the content. ==========
@@ -461,7 +479,10 @@ header { justify-content: space-between; gap: var(--s4); border-bottom: 1px soli
   :root { --air: 0rem !important; }
   :is(.primary, .option[aria-expanded='true']) { border-width: 3px !important; }
   :is(button, a.button):not(.option, .entry, .transport button) { padding-inline: 0.5rem !important; }
-  .cut-marks { display: none; }  /* the slider keeps its system look, the times say the rest */
+  .cut-marks { display: none; }  /* the slider keeps its system look, the flags say the rest */
+  .cut-handles :is(line, rect) { stroke: CanvasText !important; }
+  .cut-handles rect { fill: Canvas !important; }
+  .cut-handles text { fill: CanvasText !important; }
   .state { border-color: CanvasText; }
 }
 

@@ -44,10 +44,10 @@ test("a cancelled upload becomes a draft again with all details", async ({ page 
 
   await expectDraft(page);
   await expect(live(page)).toHaveText("Upload cancelled.");
-  for (const [id, value] of Object.entries({ show: SHOW, date: "2026-12-21", start: "0:12", ...values })) {
+  for (const [id, value] of Object.entries({ show: SHOW, date: "2026-12-21", start: "0:00:12", ...values })) {
     await expect(page.locator(`#${id}`)).toHaveValue(value);
   }
-  await expect(page.locator("#edit-summary")).toContainText("end jingle");
+  await expect(page.locator("#edit-summary")).toContainText("jingle after the show");
   expect(await page.evaluate(() => ["file", "cover"].map((id) => document.getElementById(id).files[0]?.name))).toEqual(["3-hours.wav", "cover.png"]);
   await expect.poll(() => demoUploads(page)).toBe(0);
   await expect(page.locator("#cancel-note")).toBeHidden();

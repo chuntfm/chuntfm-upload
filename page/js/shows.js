@@ -7,7 +7,8 @@ import { cleanShow } from "./naming.js";
 import { goneText, isGone, isLeaving, panelFits, removalText, renderRemoval } from "./remove.js";
 import { app, clientFor, saveDraft } from "./state.js";
 import * as store from "./store.js";
-import { isComplete, targetsOf } from "./targets.js";
+import { isComplete, nameTargets, targetsOf } from "./targets.js";
+import { formatTime, timeOf } from "./timefmt.js";
 import { go, rescueFocus, resettle, select, setTitle } from "./views.js";
 
 const POLL_MS = 60_000;
@@ -48,7 +49,7 @@ export function describeShow({ state, places, targets, removal }) {
 }
 const isOpen = (name) => !["published", "failed", "deleted", "withdrawn"].includes(name);
 
-const details = new Map(); // details and hosts_tagged of the shows as the server gave them
+const details = new Map(); // details, hosts_tagged, uploaded and length of the shows as the server gave them
 const part = (selector) => document.querySelector(`#show-view ${selector}`);
 
 // ---------- List ----------
@@ -184,6 +185,15 @@ function explainTargets(entry) {
   return app.config.manages_archive ? "The show is not in the station's restream, as you chose." : "";
 }
 
+// Where the host wants a show. Empty if the page says it already, or if the show is not where the host wanted it.
+function describeTargets(entry) {
+  const { state, places } = entry;
+  const wanted = targetsOf(entry);
+  if (!app.config.manages_archive || isLeaving(state)) return "";
+  if (state === "published" && (explainTargets(entry) || !isComplete(wanted, places ?? wanted))) return "";
+  return nameTargets(wanted);
+}
+
 // Explains the state of a show. Empty if there is nothing to say.
 const explainShow = (entry) => [explainLast(entry), explainTargets(entry)].filter(Boolean).join(" ");
 
@@ -260,13 +270,18 @@ export function renderShow() {
   const isFinal = ["failed", "deleting", "deleted", "withdrawn"].includes(state) || (state === "published" && look.look === "gone");
   part(".edit-link").hidden = isFinal || isHandle(selected) || !app.config.allow_edits;
   part(".buttons").hidden = [...part(".buttons").children].every((element) => element.hidden);
-  const hasDetails = ["published", "requested"].includes(state);
+  const hasDetails = !isGone(state);
   const shown = hasDetails && details.get(selected);
   $("show-details").hidden = !shown;
   fill($("hosts-note"), shown && look.open ? explainHosts(shown, !part(".edit").hidden) : "");
   if (shown) {
+    const goesTo = describeTargets(entry);
+    // An older server does not send uploaded and length.
     fillRows($("show-details"), [
       ["Date on air", shown.date],
+      ...(shown.uploaded && state !== "uploading" ? [["Uploaded", timeOf(shown.uploaded)]] : []),
+      ...(shown.length ? [["Length", formatTime(shown.length)]] : []),
+      ...(goesTo ? [["Goes to", goesTo]] : []),
       ["Description", shown.description || "None"],
       ["Tags", (shown.tags ?? []).join(", ") || "None"],
       ["Tracklist", shown.tracklist?.length ? plural(shown.tracklist.length, "track") : "None"],
@@ -290,7 +305,7 @@ const stateOf = ({ state, places }) => (state === "published" && places?.length 
 function saveAnswer(id, answer, job, position) {
   const { name, url, reason, places, targets, notice } = answer;
   store.saveUpload(id, { state: stateOf(answer), name: name ?? store.getUpload(id).name, url, reason, places, targets, notice, job }, position);
-  details.set(id, { ...answer.details, hosts_tagged: answer.hosts_tagged });
+  details.set(id, { ...answer.details, hosts_tagged: answer.hosts_tagged, uploaded: answer.uploaded, length: answer.length });
 }
 
 const hasChanged = (before, now) => describeShow(now).word !== describeShow(before).word ||

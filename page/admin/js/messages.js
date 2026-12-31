@@ -1,8 +1,9 @@
 // Messages of the second server in the section "Shows". Each one can be dismissed.
 import { $, announce } from "../../js/dom.js";
+import { timeOf } from "../../js/timefmt.js";
 import { refresh } from "./refresh.js";
 import { act, app } from "./state.js";
-import { explain, timeOf } from "./texts.js";
+import { explain } from "./texts.js";
 import { render, replaceRows, say } from "./views.js";
 
 const messages = () => app.overview?.messages ?? [];

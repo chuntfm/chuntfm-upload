@@ -43,7 +43,8 @@ export const inspectFocus = (page) => page.evaluate(() => {
   const el = document.activeElement;
   const box = el.getBoundingClientRect();
   // Buttons draw the ring around what is visible of them, on their ::before box.
-  const ring = [getComputedStyle(el), getComputedStyle(el, "::before")]
+  // The handles of the cut draw it around their flag.
+  const ring = [getComputedStyle(el), getComputedStyle(el, "::before"), ...[...el.querySelectorAll(":scope > rect")].map((flag) => getComputedStyle(flag))]
     .some((style) => style.content !== "none" && style.outlineStyle !== "none" && parseFloat(style.outlineWidth) > 0);
   const before = window.lastFocus;
   // The panel on the right scrolls by itself, so places are compared within one pane or group.

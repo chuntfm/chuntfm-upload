@@ -4,7 +4,7 @@ import { settings } from "./dom.js";
 import * as store from "./store.js";
 
 // The draft is open while it is an entry in the list. Its id tells it apart from earlier drafts.
-export const newDraft = (corrections = {}) => ({ id: Date.now(), open: false, edit: {}, corrections });
+export const newDraft = (corrections = {}) => ({ id: Date.now(), open: false, edit: {}, cut: {}, corrections });
 
 export const app = {
   // Used until the API has answered.

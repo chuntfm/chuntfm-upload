@@ -47,6 +47,14 @@ async def test_nothing_waits(world, run):
     assert not world.mails()
 
 
+async def test_published_shows_are_not_counted(world, run):
+    host = world.host()
+    for places in (["mixcloud", "archive"], ["mixcloud"], ["archive"]):
+        await host.published(places)
+    world.ran()
+    assert await run() == "2026-12-26T12:00:00Z requests 0, shows 0, messages 0, problems 0, no mail needed"
+
+
 async def test_everything_is_counted(world, run):
     host = world.host()
     published, failed = await host.published(), await host.upload()

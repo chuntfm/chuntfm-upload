@@ -16,6 +16,7 @@ class Store:
 
     def __init__(self, settings: Settings):
         self.work, self.failed, self.done = settings.work_dir, settings.failed_dir, settings.done_dir
+        self.originals = settings.keep_originals_dir  # None: originals are not kept
         self.state = settings.state_dir
 
     # Jobs

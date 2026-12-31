@@ -25,7 +25,7 @@ from collections.abc import Callable
 from datetime import timedelta
 from pathlib import Path
 
-from publisher import archive, audio, files, records
+from publisher import archive, audio, files, originals, records
 from publisher.files import Rejected
 from publisher.mixcloud import NotConnected, RateLimited, Refused, Unavailable, Unclear, form_fields, host_fields
 from publisher.records import ID, text_of, time_of
@@ -524,7 +524,7 @@ def _verified(run: Run, job: dict) -> str | None:
     log.info("%s: published", job["id"])
     if run.settings.archive_handover or records.targets_of(record) == records.ONLY_MIXCLOUD:
         return "archiving"
-    clear_work(run, job)
+    _finish_published(run, job)
     return None
 
 
@@ -565,7 +565,7 @@ def _archiving(run: Run, job: dict) -> None:
     run.write_status(record)
     if is_open and not is_placed:
         return
-    clear_work(run, job)
+    _finish_published(run, job)
     if is_open:
         archive.check_space(run)
 
@@ -603,8 +603,13 @@ def _place_only(run: Run, job: dict, **notes) -> None:
         run.store.save(run.store.done, show)
     run.write_status(show["record"])
     archive.update_playlist(run)
-    clear_work(run, job)
+    _finish_published(run, job)
     archive.check_space(run)
+
+
+def _finish_published(run: Run, job: dict) -> None:
+    originals.keep(run, job)
+    clear_work(run, job)
 
 
 def clear_work(run: Run, job: dict) -> None:

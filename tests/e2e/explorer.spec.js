@@ -55,7 +55,7 @@ test("details, audio file and cover survive switching entries, panels and views"
   await entry(page, "draft").click();
   await expect(page.locator("#show")).toHaveValue(SHOW);
   await expect(page.locator("#description")).toHaveValue("Two hours of rain.");
-  await expect(page.locator("#start")).toHaveValue("0:05");
+  await expect(page.locator("#start")).toHaveValue("0:00:05");
   expect(await coverName(page)).toBe("kitchen.png");
   expect(await page.locator("#file").evaluate((el) => el.files[0]?.name)).toBe("60-seconds.wav");
   await check(page);
@@ -112,7 +112,7 @@ test("Sound is off with a reason until a file is chosen", async ({ page }) => {
   await openPanel(page, "sound");
   await page.locator("#end").fill("0:50");
   await page.locator("#jingle-start").selectOption({ index: 1 });
-  await expect(page.locator("#edit-summary")).toHaveText("Cut to 0:50, start jingle");
+  await expect(page.locator("#edit-summary")).toHaveText("Cut to 0:50, jingle before the show");
 });
 
 test("the check view leads to every field and back", async ({ page }) => {

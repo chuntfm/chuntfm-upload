@@ -1,12 +1,12 @@
 // Requests that wait for a decision, and the panel in which they are approved or refused.
 import { $, announce, fill, fillRows, setFieldError } from "../../js/dom.js";
 import { nameTargets, targetsOf } from "../../js/targets.js";
-import { formatTime } from "../../js/timefmt.js";
+import { formatTime, timeOf } from "../../js/timefmt.js";
 import { createQuestion } from "./confirm.js";
 import { canonicalText, sign } from "./signing.js";
 import { act, app } from "./state.js";
 import { refresh } from "./refresh.js";
-import { explain, nameOf, timeOf } from "./texts.js";
+import { explain, nameOf } from "./texts.js";
 import { closePanel, isSelected, openPanel, replaceRows } from "./views.js";
 
 const GONE = "This request is no longer open. It was already decided, or the host has withdrawn it.";

@@ -14,10 +14,12 @@ import { continueUpload, dropPending } from "./upload.js";
 import { go, resettle, setTitle } from "./views.js";
 
 const FIELDS = ["show", "date", "description", "tags", "hosts", "tracklist"];
-const EDIT_FIELDS = ["start", "end", "jingle-start", "jingle-end"];
+const CUT_FIELDS = ["start", "end"];
+const JINGLE_FIELDS = ["jingle-start", "jingle-end"];
 const TARGETS = { mixcloud: "target-mixcloud", archive: "target-archive" };
 const ONLY_ON_MIXCLOUD = "Jingles and tagged hosts exist only on Mixcloud. These fields are hidden and not sent.";
-const LOCKED = [...FIELDS, ...EDIT_FIELDS, ...Object.values(TARGETS), "recent", "custom-name-on", "custom-name", "set-start", "set-end"];
+const LOCKED = [...FIELDS, ...CUT_FIELDS, ...JINGLE_FIELDS, ...Object.values(TARGETS), "recent", "custom-name-on", "custom-name",
+  "set-start", "set-end", "remove-cut"];
 const MAX_DESCRIPTION = 1000;
 const MAX_TAGS = 5;
 const MAX_COVER_BYTES = 10_000_000;
@@ -58,16 +60,31 @@ export const fieldsFromDetails = (details) => ({
   tracklist: formatTracklist(details.tracklist)
 });
 
-function readEditFields() {
-  const values = Object.fromEntries(EDIT_FIELDS.map((id) => [id, $(id).value]));
+const readCutFields = () => Object.fromEntries(CUT_FIELDS.map((id) => [id, $(id).value]));
+
+function readJingleFields() {
+  const values = Object.fromEntries(JINGLE_FIELDS.map((id) => [id, $(id).value]));
   // Keeps the stored choice while the list of jingles is not loaded.
-  if (!app.configLoaded) for (const id of ["jingle-start", "jingle-end"]) values[id] = app.draft.edit[id] ?? "";
+  if (!app.configLoaded) for (const id of JINGLE_FIELDS) values[id] = app.draft.edit[id] ?? "";
   return values;
 }
 
-export function writeEditFields(values) {
-  for (const id of EDIT_FIELDS) $(id).value = values[id] ?? "";
-  for (const id of ["jingle-start", "jingle-end"]) if ($(id).selectedIndex < 0) $(id).value = "";
+// Writes a time as h:mm:ss. A text that is no time stays.
+export function rewriteTime(id) {
+  const seconds = parseTime($(id).value);
+  if (seconds !== null) $(id).value = formatTimeExact(seconds);
+}
+
+// A start or end that is missing stays empty.
+export function writeEditFields(jingles, cut) {
+  for (const id of JINGLE_FIELDS) {
+    $(id).value = jingles[id] ?? "";
+    if ($(id).selectedIndex < 0) $(id).value = "";
+  }
+  for (const id of CUT_FIELDS) {
+    $(id).value = cut[id] ?? "";
+    rewriteTime(id);
+  }
 }
 
 // A copy that stays when the file field is changed.
@@ -79,7 +96,7 @@ export function copyFiles(id) {
 
 export function saveFields() {
   if (app.correction) app.draft.corrections[app.correction.id] = readFields();
-  else Object.assign(app.draft, readFields(), { edit: readEditFields(), targets: readTargets() });
+  else Object.assign(app.draft, readFields(), { edit: readJingleFields(), cut: readCutFields(), targets: readTargets() });
   saveDraft();
 }
 
@@ -131,6 +148,15 @@ export function readEdit() {
     jingle_start: (isForMixcloud() && $("jingle-start").value) || null,
     jingle_end: (isForMixcloud() && $("jingle-end").value) || null
   };
+}
+
+// The note for a cut that keeps less than half of the file, otherwise empty
+export function cutNote() {
+  const { duration } = app;
+  if (duration === null) return "";
+  const { start, end, errors } = readCut();
+  if (errors.length || end - start >= duration / 2) return "";
+  return `This keeps ${formatTimeExact(Math.floor(end - start))} of ${formatTimeExact(Math.floor(duration))}.`;
 }
 
 export const formatOf = (name) => {
@@ -250,7 +276,7 @@ function renderSoundButton() {
     const edit = readEdit();
     const changes = [
       (edit.start !== null || edit.end !== null) && `cut to ${formatTime(end - start)}`,
-      edit.jingle_start && "start jingle", edit.jingle_end && "end jingle"
+      edit.jingle_start && "jingle before the show", edit.jingle_end && "jingle after the show"
     ].filter(Boolean);
     if (changes.length) text = capitalize(changes.join(", "));
   }
@@ -333,7 +359,7 @@ function renderReview() {
     if (errors.length) length = cut = "Not valid, check start and end";
     rows.push(["Length", length], ["Sound", cut, "start"]);
     if (!$("jingles").hidden) {
-      rows.push(["Jingles", first || last ? `Start: ${first ?? "none"}. End: ${last ?? "none"}` : "None", "jingle-start"]);
+      rows.push(["Jingles", first || last ? `Before the show: ${first ?? "none"}. After the show: ${last ?? "none"}` : "None", "jingle-start"]);
     }
   } else if (file) rows.push(["Sound", "Not changed. The file is uploaded as it is."]);
   if (app.config.manages_archive) rows.push(["Goes to", nameTargets(readTargets()), "target-mixcloud", "where the show goes"]);
@@ -346,6 +372,7 @@ function renderReview() {
   );
   fillRows($("review"), rows.map(([name, value, target, label = name.toLowerCase()]) =>
     [name, value, target && !$(target).disabled && changeButton(label, target)]));
+  fill($("review-cut"), cutNote());
   fill($("review-targets"), app.config.manages_archive ? FINAL : "");
 }
 
@@ -470,10 +497,7 @@ function takePending(pending) {
   writeFields(values);
   if (app.duration === null) return;
   const { edit } = pending.body;
-  writeEditFields({
-    start: formatTimeExact(edit.start ?? 0), end: formatTimeExact(edit.end ?? app.duration),
-    "jingle-start": edit.jingle_start, "jingle-end": edit.jingle_end
-  });
+  writeEditFields({ "jingle-start": edit.jingle_start, "jingle-end": edit.jingle_end }, edit);
 }
 
 async function openFile() {
@@ -492,8 +516,7 @@ async function openFile() {
     if (app.file !== chosen) return;
     app.duration = length;
     if (length !== null) {
-      if (!isSame || !$("start").value) $("start").value = "0:00";
-      if (!isSame || !$("end").value) $("end").value = formatTimeExact(length);
+      if (!isSame) for (const id of CUT_FIELDS) $(id).value = "";
       $("pos").max = Math.floor(length);
       showPosition();
     }
@@ -542,7 +565,7 @@ $("pending-discard").addEventListener("click", () => {
 export function resetForm() {
   for (const id of ["file", "cover", "recent"]) $(id).value = "";
   writeFields({});
-  writeEditFields({});
+  writeEditFields({}, {});
   fillDate(false);
   app.opening = openFile();
 }

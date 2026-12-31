@@ -42,6 +42,9 @@ class Settings:
     archive_format: AudioFormat = AudioFormat("mp3", 320)
     mixcloud_format: AudioFormat = AudioFormat("mp3", 320)
     space_alert_gb: float = 5
+    keep_originals_dir: Path | None = None
+    keep_originals_days: int = 7
+    keep_originals_free_gb: float = 10
     max_file_gb: float = 4
     max_hours: float = 8
     min_seconds: float = 30
@@ -93,7 +96,7 @@ def _hours(text: str) -> tuple[time, time] | None:
 
 
 PARSERS = {
-    **dict.fromkeys(FOR_HANDOVER, _optional_path),
+    **dict.fromkeys((*FOR_HANDOVER, "keep_originals_dir"), _optional_path),
     "quiet_hours": _hours,
     "mixcloud_api": _address,
     "mixcloud_upload_api": _address,

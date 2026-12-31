@@ -33,6 +33,12 @@ const shows = [
   { name: aired("Fog Horn Hour", 2), host: "Pola", state: "processing", since: ago(0.2), reason: null },
   { name: aired("Radio Kiosk", 0), host: "Kiosk Kollektiv", state: "waiting", since: ago(0.1), reason: null }
 ];
+const published = [
+  { name: aired("Malearic Mondays w/ sayanne", 2), host: "sayanne", uploaded: ago(31), places: ["archive"], url: null, length: 7204 },
+  { name: aired("Radio Kiosk", 7), host: "Kiosk Kollektiv", uploaded: ago(150), places: ["mixcloud"], url: "https://example.org/demo-show-1", length: 3581 },
+  { name: aired("Malearic Mondays w/ sayanne", 9), host: "sayanne", uploaded: ago(200), places: ["mixcloud", "archive"], url: "https://example.org/demo-show-2", length: 7190 },
+  { name: aired("Fog Horn Hour", 16), host: "Pola", uploaded: ago(370), places: ["mixcloud", "archive"], url: "https://example.org/demo-show-3", length: 3602 }
+];
 const message = (handle, hours, ...lines) => ({ handle: handle.repeat(64), time: ago(hours), text: lines.join("\n") });
 let messages = [
   message("a", 6, `"${aired("Slow Boat", 30)}" is no longer on Mixcloud. Somebody removed it there, or Mixcloud did.`, "It stays in the restream archive.",
@@ -95,6 +101,7 @@ export function createClient({ key }) {
       return structuredClone({
         requests,
         shows,
+        published,
         messages,
         system: { free_bytes: isUnreachable ? null : 212e9, last_run: isUnreachable ? null : ago(0.15), problems },
         counts: { requests: requests.length, attention: broken + problems.length + messages.length }

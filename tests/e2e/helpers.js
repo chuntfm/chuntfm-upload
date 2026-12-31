@@ -115,7 +115,10 @@ export async function upload(page) {
 export async function checkStatus(page) {
   const id = await page.locator("#uploads-list li").first().getAttribute("data-id");
   await selectEntry(page, id);
-  await page.locator("#show-view .refresh").click();
+  // The page asks by itself for the details that it does not know yet. After that a published show has no button any more.
+  await expect(page.locator("#show-details")).toBeVisible();
+  const button = page.locator("#show-view .refresh");
+  if (await button.isVisible()) await button.click();
   return id;
 }
 
@@ -282,6 +285,7 @@ export const states = {
     await openWithShows(page);
     await selectEntry(page, PROCESSING);
     await expectState(page, "Processing");
+    await expect(page.locator("#show-details")).toBeVisible();
   },
   published: async (page) => {
     await openWithShows(page);
@@ -294,6 +298,7 @@ export const states = {
     await openWithShows(page);
     await selectEntry(page, FAILED);
     await expectState(page, "Not published");
+    await expect(page.locator("#show-details")).toBeVisible();
   },
   "delete panel": async (page) => {
     await states.published(page);

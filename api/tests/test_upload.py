@@ -47,6 +47,7 @@ async def test_complete_upload(world):
     assert status == {
         "id": upload, "state": "uploading", "size": 0, "name": "A different name", "url": None, "places": [],
         "targets": ["mixcloud", "archive"], "notice": None, "reason": None, "correction": None, "details": {**details(), "name": "A different name", "hosts": []}, "hosts_tagged": None,
+        "uploaded": "2026-12-26T12:00:00Z", "length": None,
     }
     content = wav(1000)
     assert (await host.put(upload, content[:400])).json() == {"size": 400}
@@ -625,6 +626,22 @@ async def test_list_has_only_own_shows(world):
     assert [show["handle"] for show in await listed(other)] == [handle_of(foreign)]
     text = (await host.call("GET", "/uploads")).text
     assert handle_of(foreign) not in text and "Kiosk" not in text and "Pola" not in text and host.key not in text
+
+
+async def test_time_of_the_upload_and_length(world):
+    host = world.host()
+    upload = await host.start()
+    world.clock.forward(minutes=5)
+    for answer in (await host.status(upload), *await listed(host)):
+        assert (answer["uploaded"], answer["length"]) == ("2026-12-26T12:00:00Z", None)  # the start, until everything has arrived
+    await host.put(upload, wav(1000))
+    await host.post(f"/uploads/{upload}/finish")
+    for state, length in [("waiting", None), ("processing", 7122), ("published", 7122), ("failed", None)]:
+        world.write_status(upload, state=state, length=length)
+        for answer in (await host.status(upload), *await listed(host)):
+            assert (answer["state"], answer["uploaded"], answer["length"]) == (state, "2026-12-26T12:05:00Z", length)
+    [show] = await listed(host)
+    assert "id" not in show and not ANY_ID.search(json.dumps(show))
 
 
 async def test_list_needs_a_valid_key(world):

@@ -44,7 +44,7 @@ test("complete upload with the keyboard only", async ({ page }) => {
   await tabTo(page, "#jingle-start");
   // Going back works as well.
   await tabTo(page, "#end", "Shift+Tab");
-  await expect(page.locator("#end")).toHaveValue("0:50");
+  await expect(page.locator("#end")).toHaveValue("0:00:50");
   await page.evaluate(() => { window.lastFocus = null; });
 
   await tabTo(page, "#step-edit .close", "Shift+Tab");

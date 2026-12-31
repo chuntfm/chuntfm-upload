@@ -189,7 +189,7 @@ for (const [name, error, text] of [
 
 // ---------- Shows ----------
 
-test("the shows and the state of the system are listed, and only messages can be dismissed", async ({ page }) => {
+test("the shows and the state of the system are listed, only messages can be dismissed, and only published shows have links", async ({ page }) => {
   await openLoggedIn(page);
   await expect(page.locator("#go-shows")).toContainText("6 need attention");
   await openSection(page, "shows");
@@ -202,7 +202,8 @@ test("the shows and the state of the system are listed, and only messages can be
   await expect(page.locator("#system-details")).toContainText("212.0 GB");
   await expect(page.locator("#system-details")).toContainText("Reachable");
   await expect(section(page, "shows").locator("button")).toHaveText(["Refresh", /^Dismiss /, /^Dismiss /, /^Dismiss /]);
-  await expect(section(page, "shows").locator("a, input")).toHaveCount(0);
+  await expect(section(page, "shows").locator("input")).toHaveCount(0);
+  await expect(section(page, "shows").locator("a")).toHaveCount(await page.locator("#published-list a").count());
 });
 
 test("every state has its words, also an unknown one", async ({ page }) => {
@@ -219,6 +220,57 @@ test("every state has its words, also an unknown one", async ({ page }) => {
   await expect(page.locator("#attention-list li", { hasText: "May reach the restream" })).toContainText(
     "The host chose only Mixcloud, and the show is there. The station's nightly job could not be told yet to skip it. This is tried again in every run."
   );
+});
+
+const publishedShows = (page) => page.locator("#published-list li");
+
+test("published shows of the demo are listed with the three kinds of places", async ({ page }) => {
+  await openLoggedIn(page);
+  await openSection(page, "shows");
+  await expect(page.locator("#published-shows").getByRole("heading")).toHaveText("Published");
+  await expect(publishedShows(page)).toHaveCount(4);
+  for (const [index, places, links] of [[0, "Restream only", 0], [1, "Mixcloud only", 1], [2, "Mixcloud and restream", 1]]) {
+    await expect(publishedShows(page).nth(index).locator(".hint")).toHaveText(new RegExp(`^.+, uploaded \\d{4}-\\d\\d-\\d\\d, \\d\\d:\\d\\d, ${places}$`));
+    await expect(publishedShows(page).nth(index).getByRole("link")).toHaveCount(links);
+  }
+  await expect(page.locator("#published-shows button")).toHaveCount(0);
+});
+
+test("a published show is shown as text, and its link opens a new tab", async ({ page }) => {
+  const show = { name: "<b>Müde</b> Töne @ ChuntFM 2026-12-21", host: "Pola", uploaded: "2026-12-25T10:00:00Z", places: ["mixcloud", "archive"], url: "https://example.org/show", length: null };
+  let published = [show, { ...show, name: "Wrong address", url: "javascript:alert(1)" }];
+  await openStation(page, (step) => (step === "overview" ? { ...OVERVIEW, published } : undefined));
+  await expect(page.locator("#go-shows")).not.toContainText("2");
+  await openSection(page, "shows");
+  await expect(publishedShows(page).locator("b")).toHaveCount(0);
+  await expect(publishedShows(page).first().locator(".strong")).toHaveText(show.name);
+  const time = await page.evaluate((value) => {
+    const date = new Date(value);
+    return `${date.toLocaleDateString("sv")}, ${date.toLocaleTimeString("sv").slice(0, 5)}`;
+  }, show.uploaded);
+  await expect(publishedShows(page).first().locator(".hint")).toHaveText(`Pola, uploaded ${time}, Mixcloud and restream`);
+  const link = page.locator("#published-list a");
+  await expect(link).toHaveCount(1);
+  await expect(link).toHaveAccessibleName(`Open show (new tab) ${show.name}`);
+  for (const [name, value] of [["href", show.url], ["target", "_blank"], ["rel", "noreferrer noopener"]]) await expect(link).toHaveAttribute(name, value);
+  // The link keeps the focus when the list is loaded again.
+  await link.focus();
+  published = [{ ...show, name: "New one", url: "https://example.org/new" }, show];
+  await section(page, "shows").locator(".refresh").evaluate((button) => button.click());
+  await expect(publishedShows(page).first()).toContainText("New one");
+  await expect(link.nth(1)).toBeFocused();
+});
+
+test("without published shows the group is left out, also with an older server", async ({ page }) => {
+  let changes = { published: [] };
+  await openStation(page, (step) => (step === "overview" ? { ...OVERVIEW, ...changes } : undefined));
+  await openSection(page, "shows");
+  await expect(page.locator("#system")).toBeVisible();
+  await expect(page.locator("#published-shows")).toBeHidden();
+  changes = {};
+  await section(page, "shows").locator(".refresh").click();
+  await expect(message(page)).toHaveText("The lists are up to date.");
+  await expect(page.locator("#published-shows")).toBeHidden();
 });
 
 test("an unreachable second server is named", async ({ page }) => {

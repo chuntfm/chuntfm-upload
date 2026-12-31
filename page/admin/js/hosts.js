@@ -1,9 +1,10 @@
 // Hosts and their links: the list, the panel of one host and the panel for a new one.
 import { $, announce, fill, fillRows, plural, setFieldError } from "../../js/dom.js";
+import { dateOf } from "../../js/timefmt.js";
 import { createQuestion } from "./confirm.js";
 import { refresh } from "./refresh.js";
 import { act, app } from "./state.js";
-import { dateOf, explain } from "./texts.js";
+import { explain } from "./texts.js";
 import { closePanel, go, isSelected, openPanel, replaceRows } from "./views.js";
 
 export const hostOf = (name) => app.hosts?.hosts.find((host) => host.name === name) ?? null;
